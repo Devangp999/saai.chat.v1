@@ -1,18 +1,14 @@
 // Sa.AI Inbox Assistant Content Script
 // Complete rewrite for seamless Gmail integration
 
-// Simple, reliable logging for production
-function debugLog(...args) {
-  // Disabled for production - can enable for debugging
-  // console.log('[SaAI]', ...args);
-}
-function debugError(...args) {
-  console.error('[SaAI]', ...args); // Always show errors
-}
-function debugWarn(...args) {
-  // Disabled for production - can enable for debugging
-  // console.warn('[SaAI]', ...args);
-}
+// Production-safe logging - ALL logging disabled for Chrome Web Store compliance
+// For local debugging only: Set PRODUCTION_MODE = false in all 3 files
+const PRODUCTION_MODE = true;
+
+// No-op functions for production - completely silent
+function debugLog() {}
+function debugError() {}
+function debugWarn() {}
 
 // Robust network request wrapper with timeout and error handling
 async function safeRequest(url, options = {}, timeout = 50000) {
@@ -252,7 +248,7 @@ function parseSummaryWithSources(text) {
     return null;
   }
   
-  console.log('🔍 Parsing text for sources:', text); // Debug log
+  // PRODUCTION: console.log('🔍 Parsing text for sources:', text); // Debug log
   
   // Check if text contains any source indicators
   const hasSourceIndicators = text.includes('Sources:') || 
@@ -278,7 +274,6 @@ function parseSummaryWithSources(text) {
     if (parts.length >= 2) {
       summaryText = parts[0].trim();
       sourcesText = parts.slice(1).join(' Sources: ').trim();
-      console.log('📝 Split by Sources:', { summaryText, sourcesText });
     }
   }
   // Approach 2: Split by "Source:" (singular)  
@@ -287,14 +282,14 @@ function parseSummaryWithSources(text) {
     if (parts.length >= 2) {
       summaryText = parts[0].trim();
       sourcesText = parts.slice(1).join(' Source: ').trim();
-      console.log('📝 Split by Source:', { summaryText, sourcesText });
+      // PRODUCTION: console.log('📝 Split by Source:', { summaryText, sourcesText });
     }
   }
   // Approach 3: Extract inline sources from entire text
   else {
     summaryText = text;
     sourcesText = text; // Check entire text for sources
-    console.log('📝 Using entire text for source extraction');
+    // PRODUCTION: console.log('📝 Using entire text for source extraction');
   }
   
   // Clean up summary text prefixes
@@ -305,7 +300,7 @@ function parseSummaryWithSources(text) {
     // Format 1: [1](url), [2](url) - Markdown links
     const markdownLinks = sourcesText.match(/\[(\d+)\]\((https?:\/\/[^)]+)\)/g);
     if (markdownLinks) {
-      console.log('🔗 Found markdown links:', markdownLinks);
+      // PRODUCTION: console.log('🔗 Found markdown links:', markdownLinks);
       markdownLinks.forEach(match => {
         const linkMatch = match.match(/\[(\d+)\]\((https?:\/\/[^)]+)\)/);
         if (linkMatch) {
@@ -320,7 +315,7 @@ function parseSummaryWithSources(text) {
     // Format 2: 1. https://url, 2. https://url - Numbered URLs
     const numberedUrls = sourcesText.match(/(\d+)\.\s*(https?:\/\/[^\s,]+)/g);
     if (numberedUrls) {
-      console.log('🔗 Found numbered URLs:', numberedUrls);
+      // PRODUCTION: console.log('🔗 Found numbered URLs:', numberedUrls);
       numberedUrls.forEach(match => {
         const urlMatch = match.match(/(\d+)\.\s*(https?:\/\/[^\s,]+)/);
         if (urlMatch) {
@@ -335,7 +330,7 @@ function parseSummaryWithSources(text) {
     // Format 3: Just URLs with numbers nearby - 1 https://url, 2 https://url
     const nearbyNumberUrls = sourcesText.match(/(\d+)\s+(https?:\/\/[^\s,]+)/g);
     if (nearbyNumberUrls) {
-      console.log('🔗 Found nearby number URLs:', nearbyNumberUrls);
+      // PRODUCTION: console.log('🔗 Found nearby number URLs:', nearbyNumberUrls);
       nearbyNumberUrls.forEach(match => {
         const urlMatch = match.match(/(\d+)\s+(https?:\/\/[^\s,]+)/);
         if (urlMatch) {
@@ -354,7 +349,7 @@ function parseSummaryWithSources(text) {
     if (sources.length === 0) {
       const plainUrls = sourcesText.match(/(https?:\/\/[^\s,)]+)/g);
       if (plainUrls) {
-        console.log('🔗 Found plain URLs:', plainUrls);
+        // PRODUCTION: console.log('🔗 Found plain URLs:', plainUrls);
         plainUrls.forEach((url, index) => {
           sources.push({
             number: (index + 1).toString(),
@@ -369,11 +364,10 @@ function parseSummaryWithSources(text) {
   summaryText = summaryText.replace(/\[\d+\]\(https?:\/\/[^)]+\)/g, '').trim();
   summaryText = summaryText.replace(/\[\d+\]/g, '').trim();
   
-  console.log('✅ Final parsing result:', { 
-    summaryText: summaryText.substring(0, 100) + '...', 
-    sourcesCount: sources.length,
-    sources: sources 
-  });
+  // PRODUCTION: console.log('✅ Final parsing result:', { 
+  //   summaryLength: summaryText.length, 
+  //   sourcesCount: sources.length
+  // });
   
   if (!summaryText || summaryText.length < 10) {
     return null;
@@ -737,8 +731,14 @@ function formatMessageContent(content) {
     return sanitizeHtml(formatted);
   }
 
-  // Handle numbered lists
-  formatted = formatted.replace(/^(\d+)\.\s+(.+)$/gm, '<div class="numbered-item"><span class="item-number">$1.</span><div class="item-content">$2</div></div>');
+  // Convert numbered lists with em dash pattern to bullet points
+  // Pattern: "1. Title — Date Description"
+  formatted = formatted.replace(/^(\d+)\.\s+(.+?)\s*—\s*(.+)$/gm, (match, number, title, description) => {
+    return `<div class="list-item"><span class="bullet-point">•</span><div class="item-content"><strong>${title.trim()}</strong> — ${description.trim()}</div></div>`;
+  });
+
+  // Handle remaining numbered lists (convert to bullet points)
+  formatted = formatted.replace(/^(\d+)\.\s+(.+)$/gm, '<div class="list-item"><span class="bullet-point">•</span><div class="item-content">$2</div></div>');
 
   // Handle bullet points  
   formatted = formatted.replace(/^[•\-\*]\s+(.+)$/gm, '<div class="list-item">$1</div>');
@@ -991,17 +991,18 @@ async function exitVoiceMode(indicator, exitBtn, voiceBtn) {
   await stopListening(indicator, voiceBtn);
   speechSynthesis.cancel();
   
-  // Render transcript
+  // Render transcript with proper formatting (same as regular chat)
   const chatArea = document.getElementById(CHAT_AREA_ID);
   if (chatArea && voiceSession.segments.length) {
     voiceSession.segments.forEach(seg => {
-      const messageDiv = document.createElement('div');
-      messageDiv.className = `message ${seg.role === 'user' ? 'user' : 'bot'}-message`;
-      const messageContent = document.createElement('div');
-      messageContent.className = 'message-content';
-      messageContent.textContent = seg.text; // Use textContent for safety
-      messageDiv.appendChild(messageContent);
-      chatArea.appendChild(messageDiv);
+      if (seg.role === 'user') {
+        // User messages - plain text
+        appendMessage('user', seg.text, chatArea);
+      } else {
+        // Bot messages - apply formatting like regular chat
+        const formattedText = formatMessageContent(seg.text);
+        appendMessage('bot', formattedText, chatArea, false, true);
+      }
     });
     chatArea.scrollTop = chatArea.scrollHeight;
   }
@@ -1234,13 +1235,39 @@ async function handleVoiceTurn(userText, indicator, confidence = 1) {
   }
   
   voiceSession.segments.push({ role: 'user', text: userText });
+  
+  // Get thread context
+  const { isOnThreadPage, threadId, subjectLine } = getThreadContext();
+  const userId = await getOrGenerateUserId();
+  
+  // Check for draft/reply requests
+  const isDraftRequest = isDraftOrReplyRequest(userText);
+  const isSummarizeThreadRequest = /summari[sz]e\s+(this\s+)?thread/i.test(userText);
+  
+  // Validation 1: Draft/Reply requests require an open thread
+  if (isDraftRequest && !isOnThreadPage) {
+    voiceSession.segments.push({ 
+      role: 'assistant', 
+      text: 'Open a thread for this process and then prompt again.' 
+    });
+    await speak('Open a thread for this process and then prompt again.');
+    return;
+  }
+  
+  // Validation 2: Thread summarization requests require an open thread
+  if (isSummarizeThreadRequest && !isOnThreadPage) {
+    voiceSession.segments.push({ 
+      role: 'assistant', 
+      text: 'Open a thread for this process and then prompt again.' 
+    });
+    await speak('Open a thread for this process and then prompt again.');
+    return;
+  }
+  
   voiceSession.processing = true;  // NEW: Set processing state
   updateVoiceIndicator('processing', 'Processing…');
   
   // Simplified payload for faster processing
-  const { isOnThreadPage, threadId, subjectLine } = getThreadContext();
-  const userId = await getOrGenerateUserId();
-  
   const payload = {
     query: userText,
     userId: userId,
@@ -1248,11 +1275,17 @@ async function handleVoiceTurn(userText, indicator, confidence = 1) {
     voiceMode: true
   };
   
-  // Only add thread context if it's a summarize request
-  if (/summari[sz]e\s+(this\s+)?thread/i.test(userText) && isOnThreadPage && threadId) {
+  // Option A: Always include subject line if available (consistent behavior)
+  if (isOnThreadPage && subjectLine) {
+    payload.subjectLine = subjectLine;
+    debugLog('[Voice] Including subject line from current thread:', subjectLine);
+  }
+  
+  // Add thread information if this is a summarization request
+  if (isSummarizeThreadRequest && isOnThreadPage && threadId) {
     payload.action = 'summarize_thread';
     payload.threadId = threadId;
-    if (subjectLine) payload.subjectLine = subjectLine;
+    debugLog('[Voice] Adding thread summarization data:', { threadId, subjectLine });
   }
   
   let replyText = 'I understand.';
@@ -1407,7 +1440,7 @@ function extractVoiceReplyText(data) {
     }
     if (found) {
       const summary = `Summary prepared: ${parts.join(', ')}. Say show chat to view details.`;
-      debugLog('[Voice] Generated email summary:', summary);
+      debugLog('[Voice] Generated email summary - length:', summary.length);
       return summary;
     }
     
@@ -2761,8 +2794,8 @@ async function initializeOnboarding(sidebar) {
 }
 
 function addSidebarEventListeners(sidebar, isConnected) {
-  console.log('[SaAI-Content] Adding sidebar event listeners, isConnected:', isConnected);
-  console.log('[SaAI-Content] Sidebar element:', sidebar);
+  // PRODUCTION: console.log('[SaAI-Content] Adding sidebar event listeners, isConnected:', isConnected);
+  // PRODUCTION: console.log('[SaAI-Content] Sidebar element:', sidebar);
   
   // Close button
   const closeBtn = sidebar.querySelector('#close-sidebar');
@@ -2824,22 +2857,22 @@ function addSidebarEventListeners(sidebar, isConnected) {
       
         // Task list button
   const taskListBtn = sidebar.querySelector('#task-list-btn');
-  console.log('[SaAI-Content] Task button found:', taskListBtn);
+  // PRODUCTION: console.log('[SaAI-Content] Task button found:', taskListBtn);
   if (taskListBtn) {
-    console.log('[SaAI-Content] Adding click listener to task button');
+    // PRODUCTION: console.log('[SaAI-Content] Adding click listener to task button');
     taskListBtn.addEventListener('click', () => {
-      console.log('[SaAI-Content] Task button clicked!');
+      // PRODUCTION: console.log('[SaAI-Content] Task button clicked!');
       showTaskModal();
     });
   } else {
-    console.error('[SaAI-Content] Task button not found!');
+    // PRODUCTION: console.error('[SaAI-Content] Task button not found!');
   }
   
   // Feedback button
   const feedbackBtn = sidebar.querySelector('#feedback-btn');
   if (feedbackBtn) {
     feedbackBtn.addEventListener('click', () => {
-      console.log('[SaAI-Content] Feedback button clicked!');
+      // PRODUCTION: console.log('[SaAI-Content] Feedback button clicked!');
       showFeedbackModal();
     });
   }
@@ -2869,7 +2902,7 @@ function addSidebarEventListeners(sidebar, isConnected) {
     const connectBtn = sidebar.querySelector('#saai-connect-btn');
     if (connectBtn) {
       connectBtn.addEventListener('click', () => {
-        console.log('[SaAI-Content] ===== Connect Gmail button clicked =====');
+        // PRODUCTION: console.log('[SaAI-Content] ===== Connect Gmail button clicked =====');
         debugLog('Connect Gmail button clicked');
         startOAuthFlow();
       });
@@ -2950,8 +2983,14 @@ async function updateSidebarContent() {
  */
 function isThreadPage() {
   const currentUrl = window.location.href;
-  // Check if URL contains a thread ID pattern (alphanumeric code after #inbox/)
-  const threadPattern = /#inbox\/[A-Za-z0-9]+/;
+  // Check if URL contains a thread ID pattern (alphanumeric code after any Gmail view)
+  // Examples:
+  // - #inbox/FMfcgzQcqQsfStQxFdHQtQpgWMKFtSWT
+  // - #search/in/FMfcgzQbgcPLhhjgWZjwwbXxBsfqzgrN
+  // - #label/important/FMfcgzQcqQsfStQxFdHQtQpgWMKFtSWT
+  // - #sent/FMfcgzQcqQsfStQxFdHQtQpgWMKFtSWT
+  // Thread IDs are typically 16+ alphanumeric characters after the last slash
+  const threadPattern = /\/[A-Za-z0-9]{16,}$/;
   return threadPattern.test(currentUrl);
 }
 
@@ -2975,7 +3014,9 @@ async function getOrGenerateUserId() {
  */
 function extractThreadId() {
   const currentUrl = window.location.href;
-  const threadMatch = currentUrl.match(/#inbox\/([A-Za-z0-9]+)/);
+  // Extract thread ID from any Gmail view (inbox, search, label, sent, etc.)
+  // Matches the last alphanumeric segment that's 16+ characters long
+  const threadMatch = currentUrl.match(/\/([A-Za-z0-9]{16,})$/);
   return threadMatch ? threadMatch[1] : null;
 }
 
@@ -2984,6 +3025,37 @@ function extractThreadId() {
  * @param {string} message - The user's message
  * @returns {boolean} True if message contains summarization keywords
  */
+// Check if message is asking to draft/reply/compose an email
+function isDraftOrReplyRequest(message) {
+  const lowerMessage = message.toLowerCase();
+  const draftKeywords = [
+    'draft',
+    'compose',
+    'write',
+    'reply',
+    'respond',
+    'answer',
+    'email back',
+    'send',
+    'generate'
+  ];
+  
+  const emailKeywords = [
+    'email',
+    'message',
+    'response',
+    'reply',
+    'thread'
+  ];
+  
+  // Check if message contains any draft keyword
+  const hasDraftKeyword = draftKeywords.some(keyword => lowerMessage.includes(keyword));
+  // Check if it's email-related
+  const hasEmailContext = emailKeywords.some(keyword => lowerMessage.includes(keyword));
+  
+  return hasDraftKeyword && (hasEmailContext || lowerMessage.length < 50);
+}
+
 function isSummarizationRequest(message) {
   const lowerMessage = message.toLowerCase();
   const summarizationKeywords = [
@@ -3187,8 +3259,18 @@ function formatUnstructuredResponse(text) {
     return match;
   });
   
-  // 6. Format any remaining numbered items that weren't caught (but be much smarter about it)
+  // 6. Convert numbered lists with em dash pattern to bullet points
+  // Pattern: "1. Title — Date Description" or "1. Title — Description"
+  formattedText = formattedText.replace(/(^|\n)(\d+)\.\s+(.+?)\s*—\s*(.+?)(?=\n\d+\.\s+|$)/g, (match, start, number, title, description) => {
+    const trimmedTitle = title.trim();
+    const trimmedDesc = description.trim();
+    // Convert to bullet point format
+    return `${start}<div class="list-item"><span class="bullet-point">•</span><div class="item-content"><strong>${trimmedTitle}</strong> — ${trimmedDesc}</div></div>`;
+  });
+
+  // 7. Format any remaining numbered items that weren't caught (but be much smarter about it)
   // Only format if it's clearly a numbered list item, not part of a product name or technical term
+  // Convert numbered lists to bullet points for better readability
   formattedText = formattedText.replace(/(^|\n)(\d+\.\s+)([^1-9\n]+?)(?=\n\d+\.\s+|$)/g, (match, start, number, content) => {
     const trimmedContent = content.trim();
     
@@ -3199,22 +3281,23 @@ function formatUnstructuredResponse(text) {
     
     // Only format if it's clearly a standalone list item
     if (!isProductName && !isTechnicalSpec && !isPartOfSentence && trimmedContent.length > 20) {
-      return `${start}<div class="numbered-item"><span class="item-number">${number}</span><span class="item-content">${content}</span></div>`;
+      // Convert to bullet point instead of numbered item
+      return `${start}<div class="list-item"><span class="bullet-point">•</span><div class="item-content">${content}</div></div>`;
     }
     
     return match;
   });
   
-  // 7. Add general styling classes
+  // 8. Add general styling classes
   formattedText = formattedText.replace(/\*\*([^*]+)\*\*/g, '<strong class="highlight">$1</strong>');
   
-  // 8. Format any remaining lists or bullet points
+  // 9. Format any remaining lists or bullet points
   formattedText = formattedText.replace(/([•\-\*]\s+)([^\n]+)/g, '<div class="list-item">$1$2</div>');
   
-  // 9. Format citations/references like [1][2] or [4]
+  // 10. Format citations/references like [1][2] or [4]
   formattedText = formattedText.replace(/\[(\d+)\]/g, '<span class="citation">[$1]</span>');
   
-  // 10. Format source links section at the end (multiple formats)
+  // 11. Format source links section at the end (multiple formats)
   formattedText = formattedText.replace(/(Sources?:?\s*)(.*?)$/s, (match, header, content) => {
     // Try different source formats
     let formattedSources = [];
@@ -3257,7 +3340,7 @@ function formatUnstructuredResponse(text) {
     return match;
   });
   
-  // 12. Format paragraphs for better readability
+  // 13. Format paragraphs for better readability
   formattedText = formattedText.replace(/([^<>]+?)(?=\n\n|\n\s*\n|$)/g, (match, content) => {
     // Skip if this is already formatted HTML
     if (content.includes('<') && content.includes('>')) {
@@ -3270,7 +3353,7 @@ function formatUnstructuredResponse(text) {
     return content;
   });
   
-  // 13. Add container wrapper
+  // 14. Add container wrapper
   formattedText = `<div class="formatted-response">${formattedText}</div>`;
   
   debugLog('Formatted response created');
@@ -3280,7 +3363,7 @@ function formatUnstructuredResponse(text) {
 // === MODIFIED MESSAGE HANDLING ===
 
 async function handleSendMessage() {
-  console.log('[SaAI-Content] ===== handleSendMessage() called =====');
+  // PRODUCTION: console.log('[SaAI-Content] ===== handleSendMessage() called =====');
   
   const input = document.getElementById('chat-input');
   if (!input) {
@@ -3289,7 +3372,7 @@ async function handleSendMessage() {
   }
   
   const message = input.value.trim();
-  console.log('[SaAI-Content] Message from input:', message);
+  // PRODUCTION: console.log('[SaAI-Content] Message received - length:', message.length);
   if (!message) return;
   
   // Check credit limit first
@@ -3341,6 +3424,7 @@ async function handleSendMessage() {
     // Check if this is a summarization request
     const isSummarizeRequest = isSummarizationRequest(message);
     const isInboxSummarizeRequest = isInboxSummarizationRequest(message);
+    const isDraftRequest = isDraftOrReplyRequest(message);
     const threadId = extractThreadId();
     const isOnThreadPage = isThreadPage();
     const subjectLine = extractSubjectLine();
@@ -3349,6 +3433,7 @@ async function handleSendMessage() {
       message,
       isSummarizeRequest,
       isInboxSummarizeRequest,
+      isDraftRequest,
       isOnThreadPage,
       threadId,
       subjectLine,
@@ -3357,14 +3442,25 @@ async function handleSendMessage() {
       sidebarElement: !!sidebarElement
     });
     
-    // Handle thread summarization request validation (only for thread-specific requests)
+    // Validation 1: Draft/Reply requests require an open thread
+    if (isDraftRequest && !isOnThreadPage) {
+      // Remove typing indicator
+      if (typingIndicator) {
+        typingIndicator.remove();
+      }
+      
+      appendMessage('bot', 'Open a thread for this process and then prompt again.', chatArea);
+      return;
+    }
+    
+    // Validation 2: Thread summarization requests require an open thread (inbox summarization is allowed)
     if (isSummarizeRequest && !isInboxSummarizeRequest && !isOnThreadPage) {
       // Remove typing indicator
       if (typingIndicator) {
         typingIndicator.remove();
       }
       
-      appendMessage('bot', 'Please open the email/thread you want me to summarize, then ask me to summarize it. I can only summarize emails when you\'re viewing them.', chatArea);
+      appendMessage('bot', 'Open a thread for this process and then prompt again.', chatArea);
       return;
     }
     
@@ -3376,13 +3472,16 @@ async function handleSendMessage() {
       sidebarWidth: SIDEBAR_WIDTH // Add sidebar width for debugging
     };
     
+    // Option A: Always include subject line if available (consistent behavior)
+    if (isOnThreadPage && subjectLine) {
+      payload.subjectLine = subjectLine;
+      debugLog('Including subject line from current thread:', subjectLine);
+    }
+    
     // Add thread information if this is a summarization request
     if (isSummarizeRequest && isOnThreadPage && threadId) {
       payload.action = 'summarize_thread';
       payload.threadId = threadId;
-      if (subjectLine) {
-        payload.subjectLine = subjectLine;
-      }
       debugLog('Adding thread summarization data:', { 
         threadId, 
         action: 'summarize_thread',
@@ -3390,9 +3489,9 @@ async function handleSendMessage() {
       });
     }
     
-    debugLog('Sending message to n8n:', payload);
+    debugLog('Sending message to n8n');
     
-    debugLog('Sending message to background script with payload:', payload);
+    debugLog('Sending message to background script');
     
     // Send message to background script
     const response = await chrome.runtime.sendMessage({
@@ -3410,8 +3509,22 @@ async function handleSendMessage() {
       typingIndicator.remove();
     }
     
+    // Check if user was disconnected due to token expiration
+    if (response?.data?.disconnected) {
+      debugLog('User disconnected due to token expiration - not showing error');
+      // Silently handle disconnection - refresh UI to show connect button
+      // Clear connection status and reload the page state
+      chrome.storage.local.get(['userId', 'isConnected'], (result) => {
+        if (!result.userId && !result.isConnected) {
+          // Connection was cleared, refresh the UI
+          location.reload();
+        }
+      });
+      return;
+    }
+    
     if (response?.success) {
-      console.log('[SaAI-Content] ===== RESPONSE SUCCESS - Starting credit tracking logic =====');
+      // PRODUCTION: console.log('[SaAI-Content] ===== RESPONSE SUCCESS - Starting credit tracking logic =====');
       debugLog('Response received:', response.data);
       debugLog('Response data type:', typeof response.data);
       debugLog('Response data keys:', response.data ? Object.keys(response.data) : 'null');
@@ -3419,10 +3532,10 @@ async function handleSendMessage() {
       
       // Deduct credits after successful response
       try {
-        console.log('[SaAI-Content] About to check shouldTrackCreditConsumption');
+        // PRODUCTION: console.log('[SaAI-Content] About to check shouldTrackCreditConsumption');
         // Decide first if we should track credits for this response
         const shouldTrackCredits = shouldTrackCreditConsumption(response.data, message);
-        console.log('[SaAI-Content] shouldTrackCredits result:', shouldTrackCredits);
+        // PRODUCTION: console.log('[SaAI-Content] shouldTrackCredits result:', shouldTrackCredits);
 
         if (shouldTrackCredits) {
           // Deduct credits
@@ -3431,12 +3544,7 @@ async function handleSendMessage() {
 
           // Send credit tracking data to webhook
           try {
-            console.log('[SaAI-Content] About to send credit tracking:', {
-              userId: userId,
-              message: message,
-              classificationCost: classification.cost,
-              messageLength: message ? message.length : 0
-            });
+            // PRODUCTION: console.log('[SaAI-Content] About to send credit tracking');
 
             const creditData = await sendCreditTrackingToWebhook(userId, message, classification.cost);
             if (creditData) {
@@ -3715,6 +3823,19 @@ async function handleSendMessage() {
     // Remove typing indicator
     if (typingIndicator) {
       typingIndicator.remove();
+    }
+    
+    // Check if this is a disconnection (not an error to show)
+    if (error.message && error.message.includes('disconnected')) {
+      debugLog('User disconnected - not showing error message');
+      // Silently handle disconnection - user will need to reconnect
+      // Refresh the page to show connect button
+      chrome.storage.local.get(['userId', 'isConnected'], (result) => {
+        if (!result.userId && !result.isConnected) {
+          location.reload();
+        }
+      });
+      return;
     }
     
     appendMessage('bot', `Error: ${error.message}`, chatArea);
@@ -4085,7 +4206,7 @@ function appendTableMessage(sender, emailData, chatArea) {
           e.preventDefault();
           e.stopPropagation();
           
-          console.log('[SaAI] Add to Tasks button clicked!');
+          // PRODUCTION: console.log('[SaAI] Add to Tasks button clicked!');
           
           // Determine priority based on the section
           let priorityLevel = 'medium'; // default
@@ -4095,13 +4216,8 @@ function appendTableMessage(sender, emailData, chatArea) {
           else if (priority.key === 'missed_or_ignored_emails') priorityLevel = 'low'; // Missed emails = low priority
           else if (priority.key === 'already_replied_closed_threads') priorityLevel = 'low'; // Already replied = low priority
           
-          console.log('[SaAI] Priority determined:', priorityLevel);
-          console.log('[SaAI] Email data:', {
-            from: email.sender,
-            context: email.subject || 'No Subject',
-            taskName: nextActionValue || 'Review and respond to email',
-            priority: priorityLevel
-          });
+          // PRODUCTION: console.log('[SaAI] Priority determined:', priorityLevel);
+          // PRODUCTION: console.log('[SaAI] Email data - priority:', priorityLevel, 'has subject:', !!(email.subject));
           
           // Send task to webhook
           try {
@@ -4122,7 +4238,7 @@ function appendTableMessage(sender, emailData, chatArea) {
             taskBtn.style.cursor = 'default';
             
           } catch (error) {
-            console.error('[SaAI] Error in button click handler:', error);
+            // PRODUCTION: console.error('[SaAI] Error in button click handler:', error);
             // Reset button on error
             taskBtn.disabled = false;
             taskBtn.innerHTML = '<span style="margin-right: 4px;">+</span>Add to Tasks';
@@ -4160,7 +4276,7 @@ function appendTableMessage(sender, emailData, chatArea) {
       debugLog('View Full Summary button clicked (addEventListener)');
       e.preventDefault();
       e.stopPropagation();
-      debugLog('Email data for full table:', emailData);
+      debugLog('Opening full table');
       openFullTable(emailData);
     });
     
@@ -4196,8 +4312,7 @@ function appendTableMessage(sender, emailData, chatArea) {
 
 function openFullTable(emailData) {
   try {
-    console.log('[SaAI] Opening full table with data:', emailData);
-    debugLog('Opening full table with data:', emailData);
+    debugLog('Opening full table');
     
     const tableWindow = window.open('', '_blank');
     
@@ -4734,30 +4849,55 @@ function openFullTable(emailData) {
     // Attach event listeners after the document is loaded (CSP-compliant way)
     setTimeout(() => {
       try {
-        console.log('[SaAI] Attaching event listeners to popup buttons');
+        // PRODUCTION: console.log('[SaAI] Attaching event listeners to popup buttons');
         
         // Track current button being processed
         let currentButton = null;
         
         // Get all task buttons in the popup
         const taskButtons = tableWindow.document.querySelectorAll('.saai-task-btn-popup');
-        console.log('[SaAI] Found task buttons in popup:', taskButtons.length);
         
         taskButtons.forEach(btn => {
-          btn.addEventListener('click', function() {
-            console.log('[SaAI Popup] Button clicked');
+          btn.addEventListener('click', async function() {
             const emailData = this.getAttribute('data-email');
-            console.log('[SaAI Popup] Email data:', emailData);
             
             currentButton = this;
             // Disable button and show loading
             this.disabled = true;
             this.innerHTML = '<span style="margin-right: 4px;">⏳</span>Adding...';
             
-            console.log('[SaAI Popup] Sending message to opener window');
-            // Send message to opener window (this main window)
-            window.postMessage({action: 'addEmailToTask', data: emailData, fromPopup: true}, '*');
-            console.log('[SaAI Popup] Message sent');
+            // Parse email data and add to tasks directly (we're already in parent context)
+            try {
+              const parsedData = JSON.parse(emailData);
+              
+              // Determine priority level
+              let priorityLevel = 'medium';
+              if (parsedData.priorityKey === 'high_priority_emails') priorityLevel = 'high';
+              else if (parsedData.priorityKey === 'medium_priority') priorityLevel = 'medium';
+              else if (parsedData.priorityKey === 'low_priority') priorityLevel = 'low';
+              else if (parsedData.priorityKey === 'missed_or_ignored_emails') priorityLevel = 'low';
+              else if (parsedData.priorityKey === 'already_replied_closed_threads') priorityLevel = 'low';
+              
+              // Add task directly
+              await addEmailToTasks({
+                from: parsedData.sender,
+                context: parsedData.subject,
+                taskName: parsedData.nextAction,
+                priority: priorityLevel
+              });
+              
+              // Success
+            currentButton.innerHTML = '<span style="margin-right: 4px;">✓</span>Added';
+            currentButton.style.background = '#16a34a';
+            currentButton.style.cursor = 'default';
+            currentButton = null;
+            } catch (error) {
+              // Error
+            currentButton.disabled = false;
+            currentButton.innerHTML = '<span style="margin-right: 4px;">+</span>Add to Tasks';
+              alert('Failed to add task: ' + error.message);
+            currentButton = null;
+          }
           });
         });
         
@@ -4769,26 +4909,9 @@ function openFullTable(emailData) {
           });
         }
         
-        // Listen for response from main window
-        window.addEventListener('message', (event) => {
-          if (event.data && event.data.action === 'taskAddedSuccess' && event.data.forPopup && currentButton) {
-            console.log('[SaAI Popup] Task added successfully');
-            currentButton.innerHTML = '<span style="margin-right: 4px;">✓</span>Added';
-            currentButton.style.background = '#16a34a';
-            currentButton.style.cursor = 'default';
-            currentButton = null;
-          } else if (event.data && event.data.action === 'taskAddedError' && event.data.forPopup && currentButton) {
-            console.log('[SaAI Popup] Task add failed:', event.data.error);
-            currentButton.disabled = false;
-            currentButton.innerHTML = '<span style="margin-right: 4px;">+</span>Add to Tasks';
-            alert('Failed to add task: ' + event.data.error);
-            currentButton = null;
-          }
-        });
-        
-        console.log('[SaAI] Event listeners attached successfully');
+        // PRODUCTION: console.log('[SaAI] Event listeners attached successfully');
       } catch (error) {
-        console.error('[SaAI] Error attaching event listeners:', error);
+        // PRODUCTION: console.error('[SaAI] Error attaching event listeners:', error);
       }
     }, 100);
     
@@ -4911,7 +5034,7 @@ function classifyPrompt(prompt) {
 function hasEnoughCredits(requiredCredits) {
   // If it's a feature name, get the cost from CREDIT_COSTS
   const cost = typeof requiredCredits === 'string' ? CREDIT_COSTS[requiredCredits] : requiredCredits;
-  console.log('[SaAI-Content] Checking credits - required:', requiredCredits, 'cost:', cost, 'remaining:', userCredits.remaining);
+  // PRODUCTION: console.log('[SaAI-Content] Checking credits - required:', requiredCredits, 'cost:', cost, 'remaining:', userCredits.remaining);
   return userCredits.remaining >= cost;
 }
 
@@ -5284,15 +5407,36 @@ async function initializeCreditSystem() {
   debugLog('Credit system initialized:', userCredits);
 }
 
+// OAuth flow debounce flag
+let oauthFlowInProgress = false;
+
 function startOAuthFlow() {
-  console.log('[SaAI-Content] ===== startOAuthFlow() called =====');
+  // PRODUCTION: console.log('[SaAI-Content] ===== startOAuthFlow() called =====');
   debugLog('Starting OAuth flow');
+  
+  // Prevent multiple concurrent OAuth flows
+  if (oauthFlowInProgress) {
+    debugLog('OAuth flow already in progress, ignoring request');
+    showStatus('Authentication already in progress. Please wait...', 'info');
+    return;
+  }
+  
+  // Check if already connected
+  chrome.storage.local.get(['userId', 'isConnected'], (result) => {
+    if (result.userId || result.isConnected) {
+      debugLog('Already connected, skipping OAuth flow');
+      showStatus('Already connected to Sa.AI!', 'info');
+      return;
+    }
+    
+    // Set flag to prevent concurrent flows
+    oauthFlowInProgress = true;
   
   // Show OAuth loader
   showOAuthLoader();
   
   // Send message to background script
-  console.log('[SaAI-Content] Sending OAuth request to background script...');
+    // PRODUCTION: console.log('[SaAI-Content] Sending OAuth request to background script...');
   debugLog('Sending OAuth request to background script...');
   
   const message = {
@@ -5303,10 +5447,13 @@ function startOAuthFlow() {
     }
   };
   
-  console.log('[SaAI-Content] Message being sent:', message);
+    // PRODUCTION: console.log('[SaAI-Content] OAuth message being sent');
   
   chrome.runtime.sendMessage(message, (response) => {
-    console.log('[SaAI-Content] OAuth response received:', response);
+      // Reset flag after response
+      oauthFlowInProgress = false;
+      
+      // PRODUCTION: console.log('[SaAI-Content] OAuth response received:', response);
     debugLog('OAuth response received:', response);
     if (response?.success) {
       debugLog('OAuth success response:', response.data);
@@ -5318,6 +5465,10 @@ function startOAuthFlow() {
       if (response?.error && response.error.includes('OAUTH_CANCELLED')) {
         showStatus('Authentication cancelled. Click "Connect" to try again.', 'info');
       }
+        // Check if OAuth is already in progress
+        else if (response?.error && response.error.includes('already in progress')) {
+          showStatus('⏳ Authentication in progress. Please wait...', 'info');
+        }
       // Check if user is not in whitelist
       else if (response?.error && response.error.includes('NOT_WHITELISTED')) {
         showStatus('Thank you for your interest! Your email is not yet registered for early access. Please contact our team to request access.', 'error');
@@ -5329,6 +5480,7 @@ function startOAuthFlow() {
       showStatus('OAuth failed. Please try again.', 'error');
       }
     }
+    });
   });
 }
 
@@ -5557,11 +5709,11 @@ function shouldTrackCreditConsumption(responseData, userMessage) {
     lowerResponseText.includes(msg.toLowerCase())
   );
   
-  console.log('[SaAI-Content] Credit tracking check:', {
-    responseText: responseText.substring(0, 100) + '...',
-    isValidationMessage,
-    shouldTrack: !isValidationMessage
-  });
+  // PRODUCTION: console.log('[SaAI-Content] Credit tracking check:', {
+  //   responseLength: responseText.length,
+  //   isValidationMessage,
+  //   shouldTrack: !isValidationMessage
+  // });
   
   // Track credits only if it's NOT a validation message
   return !isValidationMessage;
@@ -5572,28 +5724,25 @@ function shouldTrackCreditConsumption(responseData, userMessage) {
 // Send credit tracking data to webhook via background script (to avoid CORS)
 async function sendCreditTrackingToWebhook(userId, prompt, creditsUsed) {
   try {
-    console.log('[SaAI-Content] ===== sendCreditTrackingToWebhook called =====');
-    console.log('[SaAI-Content] Parameters received:', { 
-      userId: userId, 
-      prompt: prompt, 
-      creditsUsed: creditsUsed,
-      promptType: typeof prompt,
-      promptLength: prompt ? prompt.length : 0
-    });
+    // PRODUCTION: console.log('[SaAI-Content] ===== sendCreditTrackingToWebhook called =====');
+    // PRODUCTION: console.log('[SaAI-Content] Parameters received:', { 
+    //   creditsUsed: creditsUsed,
+    //   promptLength: prompt ? prompt.length : 0
+    // });
     
     // Validate parameters
     if (!userId) {
-      console.error('[SaAI-Content] Error: userId is missing');
+      // PRODUCTION: console.error('[SaAI-Content] Error: userId is missing');
       return null;
     }
     
     if (!prompt || prompt.trim() === '') {
-      console.error('[SaAI-Content] Error: prompt is empty or missing');
+      // PRODUCTION: console.error('[SaAI-Content] Error: prompt is empty or missing');
       return null;
     }
     
     if (!creditsUsed || creditsUsed <= 0) {
-      console.error('[SaAI-Content] Error: creditsUsed is invalid:', creditsUsed);
+      // PRODUCTION: console.error('[SaAI-Content] Error: creditsUsed is invalid:', creditsUsed);
       return null;
     }
     
@@ -5603,7 +5752,7 @@ async function sendCreditTrackingToWebhook(userId, prompt, creditsUsed) {
       creditsUsed: creditsUsed
     };
     
-    console.log('[SaAI-Content] Sending payload to background script for credit tracking:', payload);
+    // PRODUCTION: console.log('[SaAI-Content] Sending payload to background script for credit tracking - credits:', creditsUsed);
     
     // Send through background script to avoid CORS issues
     const response = await chrome.runtime.sendMessage({
@@ -5611,19 +5760,19 @@ async function sendCreditTrackingToWebhook(userId, prompt, creditsUsed) {
       data: payload
     });
     
-    console.log('[SaAI-Content] Credit tracking response from background:', response);
+    // PRODUCTION: console.log('[SaAI-Content] Credit tracking response from background:', response);
     
     if (!response?.success) {
       throw new Error(response?.error || 'Credit tracking failed');
     }
     
     const responseData = response.data;
-    console.log('[SaAI-Content] Credit tracking data received:', responseData);
+    // PRODUCTION: console.log('[SaAI-Content] Credit tracking data received:', responseData);
     
     return responseData;
     
   } catch (error) {
-    console.error('[SaAI-Content] Credit tracking error:', error);
+    // PRODUCTION: console.error('[SaAI-Content] Credit tracking error:', error);
     return null;
   }
 }
@@ -5631,11 +5780,11 @@ async function sendCreditTrackingToWebhook(userId, prompt, creditsUsed) {
 // Update UI with total credits consumed
 async function updateUIWithTotalCredits(creditData) {
   if (!creditData || typeof creditData.totalCreditsConsumed !== 'number') {
-    console.warn('[SaAI-Content] Invalid credit data received:', creditData);
+    // PRODUCTION: console.warn('[SaAI-Content] Invalid credit data received:', creditData);
     return;
   }
   
-  console.log('[SaAI-Content] Updating UI with total credits consumed:', creditData.totalCreditsConsumed);
+  // PRODUCTION: console.log('[SaAI-Content] Updating UI with total credits consumed:', creditData.totalCreditsConsumed);
   
   // Update userCredits object
   userCredits.used = creditData.totalCreditsConsumed;
@@ -5650,34 +5799,34 @@ async function updateUIWithTotalCredits(creditData) {
   // Update UI display
   updateCreditDisplay();
   
-  console.log('[SaAI-Content] UI updated - Used:', userCredits.used, 'Remaining:', userCredits.remaining);
+  // PRODUCTION: console.log('[SaAI-Content] UI updated - Used:', userCredits.used, 'Remaining:', userCredits.remaining);
 }
 
 // === Task Management ===
 
 async function showTaskModal() {
-  console.log('[SaAI-Content] ===== showTaskModal() called =====');
+  // PRODUCTION: console.log('[SaAI-Content] ===== showTaskModal() called =====');
   
   // Check credits before showing task modal
-  console.log('[SaAI-Content] Checking credits, remaining:', userCredits.remaining);
+  // PRODUCTION: console.log('[SaAI-Content] Checking credits, remaining:', userCredits.remaining);
   if (userCredits.remaining === 0) {
-    console.log('[SaAI-Content] No credits remaining, showing insufficient credits modal');
+    // PRODUCTION: console.log('[SaAI-Content] No credits remaining, showing insufficient credits modal');
     showInsufficientCreditsModal();
     return;
   }
   
-  console.log('[SaAI-Content] Checking if has enough credits for TASK_EXTRACTION');
+  // PRODUCTION: console.log('[SaAI-Content] Checking if has enough credits for TASK_EXTRACTION');
   if (!hasEnoughCredits('TASK_EXTRACTION')) {
-    console.log('[SaAI-Content] Not enough credits for TASK_EXTRACTION, showing insufficient credits modal');
+    // PRODUCTION: console.log('[SaAI-Content] Not enough credits for TASK_EXTRACTION, showing insufficient credits modal');
     showInsufficientCreditsModal();
     return;
   }
   
-  console.log('[SaAI-Content] Deducting credits for TASK_EXTRACTION');
+  // PRODUCTION: console.log('[SaAI-Content] Deducting credits for TASK_EXTRACTION');
   // Deduct credits for task extraction
   deductCredits('TASK_EXTRACTION');
   
-  console.log('[SaAI-Content] Creating task modal HTML');
+  // PRODUCTION: console.log('[SaAI-Content] Creating task modal HTML');
   
   // Show loading state first
   const modal = document.createElement('div');
@@ -5705,18 +5854,18 @@ async function showTaskModal() {
     </div>
   `;
   
-  console.log('[SaAI-Content] Appending modal to document.body');
+  // PRODUCTION: console.log('[SaAI-Content] Appending modal to document.body');
   document.body.appendChild(modal);
-  console.log('[SaAI-Content] Modal appended successfully');
+  // PRODUCTION: console.log('[SaAI-Content] Modal appended successfully');
   
   // Add close button functionality
   const closeBtn = modal.querySelector('.task-modal-close-btn');
-  console.log('[SaAI-Content] Close button found:', closeBtn);
+  // PRODUCTION: console.log('[SaAI-Content] Close button found:', closeBtn);
   if (closeBtn) {
     closeBtn.addEventListener('click', () => closeTaskModal(modal));
   }
   
-  console.log('[SaAI-Content] Starting webhook call...');
+  // PRODUCTION: console.log('[SaAI-Content] Starting webhook call...');
   
   try {
     // Get user ID from storage
@@ -5745,7 +5894,7 @@ async function showTaskModal() {
     
     // Check if response has content before parsing JSON
     const responseText = await response.text();
-    console.log('[SaAI-Content] Webhook response text:', responseText);
+    // PRODUCTION: console.log('[SaAI-Content] Webhook response text:', responseText);
     
     if (!responseText || responseText.trim() === '') {
       throw new Error('Webhook returned empty response');
@@ -5755,8 +5904,8 @@ async function showTaskModal() {
     try {
       responseData = JSON.parse(responseText);
     } catch (parseError) {
-      console.error('[SaAI-Content] JSON parse error:', parseError);
-      console.error('[SaAI-Content] Response text that failed to parse:', responseText);
+      // PRODUCTION: console.error('[SaAI-Content] JSON parse error:', parseError);
+      // PRODUCTION: console.error('[SaAI-Content] Response text that failed to parse:', responseText);
       throw new Error(`Invalid JSON response from webhook: ${parseError.message}`);
     }
     
@@ -5810,10 +5959,9 @@ function updateTaskModalWithData(modal, data) {
   const webhookTasks = Array.isArray(data) ? data : (data.tasks || []);
   
   // Debug: Log webhook tasks to see what fields they have
-  console.log('[Task Modal] Webhook tasks received:', webhookTasks);
+  // PRODUCTION: console.log('[Task Modal] Webhook tasks received - count:', webhookTasks.length);
   if (webhookTasks.length > 0) {
-    console.log('[Task Modal] First webhook task fields:', Object.keys(webhookTasks[0]));
-    console.log('[Task Modal] First webhook task:', webhookTasks[0]);
+    // PRODUCTION: console.log('[Task Modal] First webhook task fields:', Object.keys(webhookTasks[0]));
   }
   
   // Get manual tasks from localStorage
@@ -5842,14 +5990,14 @@ function updateTaskModalWithData(modal, data) {
   const allTasks = Array.from(taskMap.values());
   
   // Debug: Log all tasks with their sources and from fields
-  console.log('[Task Modal] All tasks after merging:', allTasks);
+  // PRODUCTION: console.log('[Task Modal] All tasks after merging:', allTasks);
   allTasks.forEach((task, idx) => {
-    console.log(`[Task Modal] Task ${idx}:`, {
-      task: task.task || task.text,
-      source: task.source,
-      from: task.from,
-      hasFrom: !!task.from
-    });
+    // PRODUCTION: console.log(`[Task Modal] Task ${idx}:`, {
+    //   task: task.task || task.text,
+    //   source: task.source,
+    //   from: task.from,
+    //   hasFrom: !!task.from
+    // });
   });
   
   modal.querySelector('.task-modal-body').innerHTML = `
@@ -5871,7 +6019,7 @@ function updateTaskModalWithData(modal, data) {
       ${allTasks.map((task, index) => {
         // Determine the "added by" text based on source
         let addedByText = '';
-        console.log(`[Task Modal Render] Task ${index}:`, { source: task.source, from: task.from, email: task.email });
+        // PRODUCTION: console.log(`[Task Modal Render] Task ${index} - source:`, task.source);
         
         if (task.source === 'manual') {
           // For manual tasks, check if 'from' was provided
@@ -6368,11 +6516,11 @@ async function compressImageToBase64(file, maxWidth = 800, quality = 0.8) {
         // Convert to Base64 with compression
         const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
         
-        console.log('[Image Compression]', {
-          originalSize: (file.size / 1024).toFixed(2) + ' KB',
-          compressedSize: (compressedBase64.length * 0.75 / 1024).toFixed(2) + ' KB',
-          compressionRatio: ((1 - (compressedBase64.length * 0.75 / file.size)) * 100).toFixed(1) + '%'
-        });
+        // PRODUCTION: console.log('[Image Compression]', {
+        //   originalSize: (file.size / 1024).toFixed(2) + ' KB',
+        //   compressedSize: (compressedBase64.length * 0.75 / 1024).toFixed(2) + ' KB',
+        //   compressionRatio: ((1 - (compressedBase64.length * 0.75 / file.size)) * 100).toFixed(1) + '%'
+        // });
         
         resolve(compressedBase64);
       };
@@ -6425,11 +6573,11 @@ async function submitFeedback(modal, form, formType) {
       if (pictureInput.files && pictureInput.files[0]) {
         const file = pictureInput.files[0];
         
-        console.log('[Feedback] Processing image upload:', {
-          fileName: file.name,
-          fileSize: file.size,
-          fileType: file.type
-        });
+        // PRODUCTION: console.log('[Feedback] Processing image upload:', {
+        //   fileName: file.name,
+        //   fileSize: file.size,
+        //   fileType: file.type
+        // });
         
         submitBtn.innerHTML = 'Compressing image...';
         
@@ -6442,19 +6590,19 @@ async function submitFeedback(modal, form, formType) {
           payload.pictureOriginalSize = file.size;
           payload.pictureCompressedSize = Math.round(compressedBase64.length * 0.75);
           
-          console.log('[Feedback] Image compressed successfully', {
-            pictureName: payload.pictureName,
-            originalSize: payload.pictureOriginalSize,
-            compressedSize: payload.pictureCompressedSize,
-            base64Length: compressedBase64.length,
-            base64Preview: compressedBase64.substring(0, 100) + '...'
-          });
+          // PRODUCTION: console.log('[Feedback] Image compressed successfully', {
+          //   pictureName: payload.pictureName,
+          //   originalSize: payload.pictureOriginalSize,
+          //   compressedSize: payload.pictureCompressedSize,
+          //   base64Length: compressedBase64.length,
+          //   base64Preview: compressedBase64.substring(0, 100) + '...'
+          // });
         } catch (error) {
-          console.error('[Feedback] Image compression failed:', error);
+          // PRODUCTION: console.error('[Feedback] Image compression failed:', error);
           throw new Error('Failed to process image. Please try a different image.');
         }
       } else {
-        console.log('[Feedback] No image uploaded');
+        // PRODUCTION: console.log('[Feedback] No image uploaded');
       }
       
     } else if (formType === 'issue') {
@@ -6472,7 +6620,7 @@ async function submitFeedback(modal, form, formType) {
       
       // Handle screenshot uploads with compression
       if (screenshotInput.files && screenshotInput.files.length > 0) {
-        console.log('[Issue] Compressing screenshots:', screenshotInput.files.length);
+        // PRODUCTION: console.log('[Issue] Compressing screenshots:', screenshotInput.files.length);
         submitBtn.innerHTML = `Compressing ${screenshotInput.files.length} image(s)...`;
         
         try {
@@ -6480,7 +6628,7 @@ async function submitFeedback(modal, form, formType) {
           
           for (let i = 0; i < screenshotInput.files.length; i++) {
             const file = screenshotInput.files[i];
-            console.log(`[Issue] Compressing screenshot ${i + 1}/${screenshotInput.files.length}:`, file.name);
+            // PRODUCTION: console.log(`[Issue] Compressing screenshot ${i + 1}/${screenshotInput.files.length}:`, file.name);
             
             const compressedBase64 = await compressImageToBase64(file, 1200, 0.85);
             
@@ -6495,9 +6643,9 @@ async function submitFeedback(modal, form, formType) {
           payload.screenshots = compressedScreenshots;
           payload.screenshotCount = compressedScreenshots.length;
           
-          console.log('[Issue] All screenshots compressed successfully');
+          // PRODUCTION: console.log('[Issue] All screenshots compressed successfully');
         } catch (error) {
-          console.error('[Issue] Screenshot compression failed:', error);
+          // PRODUCTION: console.error('[Issue] Screenshot compression failed:', error);
           throw new Error('Failed to process screenshots. Please try different images.');
         }
       }
@@ -6513,12 +6661,12 @@ async function submitFeedback(modal, form, formType) {
     `;
     
     // Send to n8n webhook via background script
-    console.log('[Feedback] Sending to background script:', { 
-      endpoint: 'feedback', 
-      payload: payload,
-      hasPicture: !!payload.picture,
-      pictureSize: payload.picture ? payload.picture.length : 0
-    });
+    // PRODUCTION: console.log('[Feedback] Sending to background script:', { 
+    //   endpoint: 'feedback', 
+    //   payload: payload,
+    //   hasPicture: !!payload.picture,
+    //   pictureSize: payload.picture ? payload.picture.length : 0
+    // });
     
     const response = await chrome.runtime.sendMessage({
       action: 'sendToN8N',
@@ -6528,7 +6676,7 @@ async function submitFeedback(modal, form, formType) {
       }
     });
     
-    console.log('[Feedback] Response from background:', response);
+    // PRODUCTION: console.log('[Feedback] Response from background:', response);
     
     if (response && response.success) {
       // Show success message
@@ -6549,7 +6697,7 @@ async function submitFeedback(modal, form, formType) {
     }
     
   } catch (error) {
-    console.error('[Feedback] Error:', error);
+    // PRODUCTION: console.error('[Feedback] Error:', error);
     
     // Show error
     submitBtn.innerHTML = `
@@ -6886,17 +7034,17 @@ window.toggleSettingsSidebar = function() {
 
 // Test tooltip function
 window.testTooltip = function() {
-  console.log('Testing tooltip...');
+  // PRODUCTION: console.log('Testing tooltip...');
   const button = document.querySelector('.saai-settings-btn');
   if (button) {
-    console.log('Found button:', button);
+    // PRODUCTION: console.log('Found button:', button);
     showCreditTooltip(button);
   } else {
-    console.log('Button not found');
+    // PRODUCTION: console.log('Button not found');
   }
 };
 window.showCreditTooltip = function(button) {
-  console.log('showCreditTooltip called - button:', button);
+  // PRODUCTION: console.log('showCreditTooltip called - button:', button);
   debugLog('showCreditTooltip called');
   
   // Remove any existing tooltip
@@ -6906,7 +7054,7 @@ window.showCreditTooltip = function(button) {
   tooltip.id = 'saai-credit-tooltip';
   tooltip.className = 'saai-credit-tooltip-inline';
   
-  console.log('Tooltip element created:', tooltip);
+  // PRODUCTION: console.log('Tooltip element created:', tooltip);
   
   tooltip.innerHTML = `
     <div class="credit-tooltip-header">
@@ -6947,7 +7095,7 @@ window.showCreditTooltip = function(button) {
   // Find the Settings sidebar container
   const sidebar = document.getElementById('saai-settings-sidebar');
   if (!sidebar) {
-    console.log('Settings sidebar not found; cannot show tooltip');
+    // PRODUCTION: console.log('Settings sidebar not found; cannot show tooltip');
     return;
   }
   
@@ -6956,10 +7104,10 @@ window.showCreditTooltip = function(button) {
   const usageBtn = button.closest('.saai-settings-btn');
   if (usageBtn && usageBtn.parentNode) {
     usageBtn.parentNode.insertBefore(tooltip, usageBtn.nextSibling);
-    console.log('Tooltip inserted after usage button');
+    // PRODUCTION: console.log('Tooltip inserted after usage button');
   } else {
     sidebar.appendChild(tooltip);
-    console.log('Tooltip appended to sidebar');
+    // PRODUCTION: console.log('Tooltip appended to sidebar');
   }
   
   debugLog('Tooltip created and inserted in sidebar');
@@ -6967,7 +7115,7 @@ window.showCreditTooltip = function(button) {
   // Add fade-in animation
   setTimeout(() => {
     tooltip.classList.add('show');
-    console.log('Tooltip show class added, final element:', tooltip);
+    // PRODUCTION: console.log('Tooltip show class added, final element:', tooltip);
     debugLog('Tooltip show class added');
   }, 10);
 };
@@ -7125,7 +7273,7 @@ window.showSupportModal = function() {
         <div style="background: var(--saai-background-secondary); padding: 12px; border-radius: var(--saai-border-radius); margin-bottom: 20px; font-size: 12px; color: var(--saai-text-secondary);">
           <strong>Debug Info:</strong><br>
           Browser: ${navigator.userAgent.split(' ').slice(-2).join(' ')}<br>
-          Extension Version: 2.1.0<br>
+          Extension Version: 2.2.3<br>
           Timestamp: ${new Date().toISOString()}
         </div>
         
@@ -7159,7 +7307,7 @@ window.confirmClearData = function() {
           </svg>
           Warning!
         </h2>
-        <button class="saai-modal-close-btn" onclick="this.closest('.saai-confirmation-modal').remove()">×</button>
+        <button class="saai-modal-close-btn" id="clear-data-close-btn">×</button>
       </div>
       <div class="saai-modal-body saai-confirmation-body">
         <div class="confirmation-icon">⚠️</div>
@@ -7168,10 +7316,10 @@ window.confirmClearData = function() {
           <p class="confirmation-subtitle">This action cannot be undone. All your data will be permanently deleted.</p>
           </div>
         <div class="confirmation-actions">
-          <button class="confirmation-btn confirmation-btn-no" onclick="this.closest('.saai-confirmation-modal').remove()">
+          <button class="confirmation-btn confirmation-btn-no" id="clear-data-no-btn">
             No
           </button>
-          <button class="confirmation-btn confirmation-btn-yes" onclick="clearAllData()">
+          <button class="confirmation-btn confirmation-btn-yes" id="clear-data-yes-btn">
             Yes, Clear Data
           </button>
         </div>
@@ -7181,9 +7329,41 @@ window.confirmClearData = function() {
   
   document.body.appendChild(modal);
   
+  // Attach event listeners to all buttons
+  const closeBtn = modal.querySelector('#clear-data-close-btn');
+  const noBtn = modal.querySelector('#clear-data-no-btn');
+  const yesBtn = modal.querySelector('#clear-data-yes-btn');
+  
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+      // PRODUCTION: console.log('[SaAI] Close button clicked');
+      modal.remove();
+    });
+  }
+  
+  if (noBtn) {
+    noBtn.addEventListener('click', () => {
+      // PRODUCTION: console.log('[SaAI] No button clicked');
+      modal.remove();
+    });
+  }
+  
+  if (yesBtn) {
+    yesBtn.addEventListener('click', async () => {
+      // PRODUCTION: console.log('[SaAI] Yes button clicked');
+      try {
+        await window.clearAllData();
+      } catch (error) {
+        // PRODUCTION: console.error('[SaAI] Error in clearAllData:', error);
+        alert('Failed to clear data: ' + error.message);
+      }
+    });
+  }
+  
   // Close on backdrop click
   modal.addEventListener('click', (e) => {
     if (e.target === modal) {
+      // PRODUCTION: console.log('[SaAI] Backdrop clicked');
       modal.remove();
     }
   });
@@ -7201,7 +7381,7 @@ window.submitFeedback = function() {
   }
   
   // Here you would typically send to your feedback endpoint
-  console.log('Feedback submitted:', { type, text, email });
+  // PRODUCTION: console.log('Feedback submitted - type:', type);
   
   // Show success message
   const modal = document.querySelector('.task-modal-overlay');
@@ -7241,7 +7421,7 @@ window.submitSupportRequest = function() {
   }
   
   // Here you would typically send to your support endpoint
-  console.log('Support request submitted:', { type, description, email });
+  // PRODUCTION: console.log('Support request submitted - type:', type);
   
   // Show success message
   const modal = document.querySelector('.task-modal-overlay');
@@ -7271,6 +7451,8 @@ window.submitSupportRequest = function() {
 
 // Clear all data
 window.clearAllData = async function() {
+  // PRODUCTION: console.log('[SaAI] clearAllData() function called');
+  
   // Close the confirmation modal
   const confirmModal = document.querySelector('.saai-confirmation-modal');
   if (confirmModal) {
@@ -7278,26 +7460,35 @@ window.clearAllData = async function() {
   }
   
   try {
+    // PRODUCTION: console.log('[SaAI] Getting userId from storage...');
     // Get user email before clearing
     const { userId } = await chrome.storage.local.get(['userId']);
     const userEmail = userId || 'unknown_user';
+    // PRODUCTION: console.log('[SaAI] User email available:', !!userEmail);
     
-    // Send notification to backend about data deletion
+    // Send notification to backend about data deletion using webhook pattern
     try {
-      const response = await fetch('https://connector.saai.dev/webhook/DataDeletion', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
+      // PRODUCTION: console.log('[SaAI] Sending data deletion notification to webhook...');
+      debugLog('Sending data deletion notification to webhook');
+      
+      const response = await chrome.runtime.sendMessage({
+        action: 'sendToN8N',
+        data: {
+          endpoint: 'dataDeletion',
+          payload: {
           email: userEmail,
+            userId: userEmail,
           timestamp: new Date().toISOString(),
-          action: 'data_cleared'
-        })
+            action: 'data_cleared',
+            userAgent: navigator.userAgent
+          }
+        }
       });
       
-      debugLog('Data deletion notification sent:', response.ok);
+      // PRODUCTION: console.log('[SaAI] Data deletion notification response:', response);
+      debugLog('Data deletion notification sent:', response);
     } catch (notifyError) {
+      // PRODUCTION: console.error('[SaAI] Failed to send deletion notification:', notifyError);
       debugError('Failed to send deletion notification:', notifyError);
       // Continue with deletion even if notification fails
     }
@@ -7315,15 +7506,15 @@ window.clearAllData = async function() {
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="20 6 9 17 4 12"/>
                 </svg>
-                Data Cleared Successfully
+                Deletion Request Submitted
               </h2>
           </div>
             <div class="saai-modal-body saai-confirmation-body">
               <div class="confirmation-icon success">✓</div>
               <div class="confirmation-message">
-                <p class="confirmation-title">All data has been cleared</p>
+                <p class="confirmation-title">Your request has been received</p>
                 <p class="confirmation-subtitle">
-                  A confirmation notification has been sent to our system
+                  devang@saai.dev is notified. Once your data is fully erased you will get a confirmation email within 6 hours
                 </p>
               </div>
               <div class="confirmation-actions">
@@ -7352,14 +7543,14 @@ window.clearAllData = async function() {
 // Function to add email to tasks via webhook
 async function addEmailToTasks(emailTaskData) {
   try {
-    console.log('[SaAI] addEmailToTasks called with:', emailTaskData);
-    debugLog('Adding email to tasks:', emailTaskData);
+    // PRODUCTION: console.log('[SaAI] addEmailToTasks called - priority:', emailTaskData?.priority);
+    debugLog('Adding email to tasks - priority:', emailTaskData?.priority);
     
     // Get userId and JWT token
     const userId = await getUserId();
     const jwtToken = await getJWTToken();
     
-    console.log('[SaAI] User credentials:', { userId, hasToken: !!jwtToken });
+    // PRODUCTION: console.log('[SaAI] User credentials:', { userId, hasToken: !!jwtToken });
     
     if (!userId || !jwtToken) {
       throw new Error('User not authenticated');
@@ -7374,7 +7565,7 @@ async function addEmailToTasks(emailTaskData) {
       priority: emailTaskData.priority
     };
     
-    console.log('[SaAI] Request body:', requestBody);
+    // PRODUCTION: console.log('[SaAI] Request body:', requestBody);
     debugLog('Sending task to webhook:', requestBody);
     
     // Send to Task Management webhook
@@ -7386,11 +7577,10 @@ async function addEmailToTasks(emailTaskData) {
       }
     });
     
-    console.log('[SaAI] Task webhook response:', response);
-    debugLog('Task webhook response:', response);
+    debugLog('Task webhook response received');
     
     if (response && response.success) {
-      console.log('[SaAI] ✅ Task added successfully!');
+      // PRODUCTION: console.log('[SaAI] ✅ Task added successfully!');
       debugLog('✅ Task added successfully!');
       // Success - caller will handle UI update
       return true;
@@ -7399,60 +7589,34 @@ async function addEmailToTasks(emailTaskData) {
     }
     
   } catch (error) {
-    console.error('[SaAI] Error adding email to tasks:', error);
+    // PRODUCTION: console.error('[SaAI] Error adding email to tasks:', error);
     debugError('Error adding email to tasks:', error);
     alert('❌ Failed to add task: ' + error.message);
     throw error; // Re-throw so caller can handle it
   }
 }
 
-// Listen for messages from popup window
+// Listen for messages (for future cross-window communication if needed)
 window.addEventListener('message', (event) => {
-  console.log('[SaAI Main] Message received:', event.data);
+  // Security: Validate origin to prevent malicious messages
+  if (event.origin !== 'https://mail.google.com') {
+    // PRODUCTION: console.warn('[SaAI Main] Message rejected - invalid origin:', event.origin);
+    return;
+  }
+  
+  // Security: Validate event source
+  if (!event.source) {
+    // PRODUCTION: console.warn('[SaAI Main] Message rejected - no source');
+    return;
+  }
+  
+  // PRODUCTION: console.log('[SaAI Main] Message received - action:', event.data?.action);
   
   if (event.data && event.data.action === 'openTaskModal') {
     showTaskModal();
-  } else if (event.data && event.data.action === 'addEmailToTask') {
-    console.log('[SaAI Main] addEmailToTask action received');
-    const isFromPopup = event.data.fromPopup === true;
-    console.log('[SaAI Main] Is from popup:', isFromPopup);
-    
-    // Parse email data from popup and add to tasks
-    try {
-      const emailData = JSON.parse(event.data.data);
-      console.log('[SaAI Main] Parsed email data:', emailData);
-      
-      // Determine priority level
-      let priorityLevel = 'medium';
-      if (emailData.priorityKey === 'high_priority_emails') priorityLevel = 'high';
-      else if (emailData.priorityKey === 'medium_priority') priorityLevel = 'medium';
-      else if (emailData.priorityKey === 'low_priority') priorityLevel = 'low';
-      else if (emailData.priorityKey === 'missed_or_ignored_emails') priorityLevel = 'low'; // Missed = low priority
-      else if (emailData.priorityKey === 'already_replied_closed_threads') priorityLevel = 'low'; // Already replied = low priority
-      
-      console.log('[SaAI Main] Priority determined:', priorityLevel);
-      
-      // Add task and notify popup of result
-      addEmailToTasks({
-        from: emailData.sender,
-        context: emailData.subject,
-        taskName: emailData.nextAction,
-        priority: priorityLevel
-      }).then((success) => {
-        console.log('[SaAI Main] Task added successfully, sending success message');
-        // Send success message back (popup listener will catch it)
-        window.postMessage({ action: 'taskAddedSuccess', forPopup: true }, '*');
-      }).catch((error) => {
-        console.error('[SaAI Main] Task add failed, sending error message:', error);
-        // Send error message back (popup listener will catch it)
-        window.postMessage({ action: 'taskAddedError', forPopup: true, error: error.message }, '*');
-      });
-    } catch (err) {
-      debugError('Error parsing email data from popup:', err);
-      console.error('[SaAI Main] Parse error:', err);
-      window.postMessage({ action: 'taskAddedError', forPopup: true, error: 'Failed to parse email data' }, '*');
-    }
   }
+  // Note: addEmailToTask is now handled directly in the popup's click handler
+  // since the handler runs in the parent's context
 });
 
 // Initialize when DOM is ready

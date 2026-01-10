@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Sa.AI for Gmail",
-  "version": "2.2.0",
-  "description": "AI-powered Inbox assistant for Gmail. Summarize emails, extract tasks, chat with AI about your inbox, and manage your email workflow efficiently.",
+  "version": "2.2.3",
+  "description": "AI-powered Inbox assistant. Summarize emails, extract tasks, chat with AI, and manage your inbox workflow efficiently.",
   "author": "Sa.AI Team",
   "homepage_url": "https://saai.dev",
   
@@ -70,6 +70,8 @@
     "scopes": [
       "https://www.googleapis.com/auth/gmail.readonly",
       "https://www.googleapis.com/auth/gmail.compose",
+      "https://www.googleapis.com/auth/gmail.modify",
+      "https://www.googleapis.com/auth/gmail.labels",
       "https://www.googleapis.com/auth/userinfo.email",
       "https://www.googleapis.com/auth/userinfo.profile"
     ]

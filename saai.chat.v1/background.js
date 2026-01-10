@@ -1,17 +1,13 @@
 // Background script for Sa.AI Inbox Assistant
 
-// Simple, reliable logging for production
-function debugLog(...args) {
-  // Temporarily enabled for debugging
-  console.log('[SaAI-BG]', ...args);
-}
-function debugError(...args) {
-  console.error('[SaAI]', ...args); // Always show errors
-}
-function debugWarn(...args) {
-  // Disabled for production - can enable for debugging
-  // console.warn('[SaAI]', ...args);
-}
+// Production-safe logging - ALL logging disabled for Chrome Web Store compliance
+// For local debugging only: Set PRODUCTION_MODE = false in all 3 files
+const PRODUCTION_MODE = true;
+
+// No-op functions for production - completely silent
+function debugLog() {}
+function debugError() {}
+function debugWarn() {}
 
 // Robust network request wrapper with timeout and error handling
 async function safeRequest(url, options = {}, timeout = 90000) {
@@ -60,8 +56,15 @@ const FEATURES = {
     heartbeatEnabled: false
 };
 
-chrome.runtime.onInstalled.addListener((details) => {
+chrome.runtime.onInstalled.addListener(async (details) => {
     debugLog('Sa.AI Inbox Assistant installed/updated', details.reason);
+    
+    // Clear any stale OAuth lock
+    const stored = await chrome.storage.local.get(['oauthInProgress']);
+    if (stored.oauthInProgress) {
+        await chrome.storage.local.remove('oauthInProgress');
+        debugLog('Cleared stale OAuth lock');
+    }
     
     // Only clear storage on fresh install, not on updates
     if (details.reason === 'install') {
@@ -75,8 +78,15 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 // Check existing session on startup
-chrome.runtime.onStartup.addListener(() => {
+chrome.runtime.onStartup.addListener(async () => {
     debugLog('Extension startup - checking existing session');
+    
+    // Clear any stale OAuth lock from previous session
+    const stored = await chrome.storage.local.get(['oauthInProgress']);
+    if (stored.oauthInProgress) {
+        await chrome.storage.local.remove('oauthInProgress');
+        debugLog('Cleared stale OAuth lock from previous session');
+    }
     
     chrome.storage.local.get(['isConnected', 'jwtToken', 'userId'], (result) => {
         if (result.isConnected && result.jwtToken && result.userId) {
@@ -166,64 +176,64 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 // Handle message forwarding for OAuth and chat
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    console.log('[SaAI-BG] Message received:', request);
-    debugLog('Message received:', request);
+    // PRODUCTION: console.log('[SaAI-BG] Message received - action:', request.action);
+    debugLog('Message received - action:', request.action);
     
     if (request.action === 'sendToN8N') {
-        console.log('[SaAI-BG] Processing sendToN8N request:', request.data);
-        debugLog('Processing sendToN8N request:', request.data);
+        // PRODUCTION: console.log('[SaAI-BG] Processing sendToN8N request - endpoint:', request.data?.endpoint);
+        debugLog('Processing sendToN8N request - endpoint:', request.data?.endpoint);
         
         if (request.data.endpoint === 'oauth') {
-            console.log('[SaAI-BG] OAuth endpoint detected - calling handleOAuthFlow()');
+            // PRODUCTION: console.log('[SaAI-BG] OAuth endpoint detected - calling handleOAuthFlow()');
             debugLog('OAuth endpoint detected - calling handleOAuthFlow()');
         }
         
         handleN8NRequest(request.data)
             .then(response => {
-                console.log('[SaAI-BG] sendToN8N success response:', response);
+                // PRODUCTION: console.log('[SaAI-BG] sendToN8N success response:', response);
                 debugLog('sendToN8N success response:', response);
                 sendResponse({success: true, data: response});
             })
             .catch(error => {
-                console.error('[SaAI-BG] sendToN8N error:', error);
+                // PRODUCTION: console.error('[SaAI-BG] sendToN8N error:', error);
                 debugError('sendToN8N error:', error);
                 sendResponse({success: false, error: error.message});
             });
         return true;
     } else if (request.action === 'trackCredits') {
-        console.log('[SaAI-BG] Processing trackCredits request:', request.data);
+        // PRODUCTION: console.log('[SaAI-BG] Processing trackCredits request:', request.data);
         debugLog('Processing trackCredits request:', request.data);
         
         handleCreditTracking(request.data)
             .then(response => {
-                console.log('[SaAI-BG] trackCredits success response:', response);
+                // PRODUCTION: console.log('[SaAI-BG] trackCredits success response:', response);
                 debugLog('trackCredits success response:', response);
                 sendResponse({success: true, data: response});
             })
             .catch(error => {
-                console.error('[SaAI-BG] trackCredits error:', error);
+                // PRODUCTION: console.error('[SaAI-BG] trackCredits error:', error);
                 debugError('trackCredits error:', error);
                 sendResponse({success: false, error: error.message});
             });
         return true;
     } else if (request.action === 'refreshToken') {
-        console.log('[SaAI-BG] Processing refreshToken request');
+        // PRODUCTION: console.log('[SaAI-BG] Processing refreshToken request');
         debugLog('Processing refreshToken request');
         refreshJWTToken()
             .then(token => {
-                console.log('[SaAI-BG] refreshToken success:', token ? 'Token received' : 'No token');
+                // PRODUCTION: console.log('[SaAI-BG] refreshToken success:', token ? 'Token received' : 'No token');
                 debugLog('refreshToken success:', token ? 'Token received' : 'No token');
                 sendResponse({success: true, token: token});
             })
             .catch(error => {
-                console.error('[SaAI-BG] refreshToken error:', error);
+                // PRODUCTION: console.error('[SaAI-BG] refreshToken error:', error);
                 debugError('refreshToken error:', error);
                 sendResponse({success: false, error: error.message});
             });
         return true;
     }
     
-    console.log('[SaAI-BG] Unknown message action:', request.action);
+    // PRODUCTION: console.log('[SaAI-BG] Unknown message action:', request.action);
     debugLog('Unknown message action:', request.action);
     sendResponse({success: false, error: 'Unknown action'});
 });
@@ -372,7 +382,7 @@ async function refreshJWTToken() {
         
     } catch (error) {
         debugError('Token refresh failed:', error);
-        console.error('[SaAI-BG] Token refresh error - check if webhook/session/renew is active and returning jwt field');
+        // PRODUCTION: console.error('[SaAI-BG] Token refresh error - check if webhook/session/renew is active and returning jwt field');
         throw new Error('Unable to refresh authentication. Please re-authenticate.');
     }
 }
@@ -381,12 +391,12 @@ async function refreshJWTToken() {
 async function handleCreditTracking(data) {
     const { userId, prompt, creditsUsed } = data;
     
-    console.log('[SaAI-BG] Credit tracking data received:', { userId, prompt, creditsUsed });
-    debugLog('Sending credit tracking to n8n:', { userId, prompt, creditsUsed });
+    // PRODUCTION: console.log('[SaAI-BG] Credit tracking - creditsUsed:', creditsUsed);
+    debugLog('Sending credit tracking to n8n - creditsUsed:', creditsUsed);
     
     // Validate data
     if (!userId || !prompt || !creditsUsed) {
-        console.error('[SaAI-BG] Invalid credit tracking data:', data);
+        // PRODUCTION: console.error('[SaAI-BG] Invalid credit tracking data:', data);
         throw new Error('Missing required credit tracking parameters');
     }
     
@@ -404,8 +414,8 @@ async function handleCreditTracking(data) {
         creditsUsed: creditsUsed
     };
     
-    console.log('[SaAI-BG] Sending credit tracking payload:', payload);
-    console.log('[SaAI-BG] JWT token:', jwtToken ? 'Present' : 'Missing');
+    // PRODUCTION: console.log('[SaAI-BG] Sending credit tracking - credits:', creditsUsed);
+    // PRODUCTION: console.log('[SaAI-BG] JWT token:', jwtToken ? 'Present' : 'Missing');
     
     const response = await safeRequest(url, {
         method: 'POST',
@@ -417,16 +427,16 @@ async function handleCreditTracking(data) {
         body: JSON.stringify(payload)
     });
     
-    console.log('[SaAI-BG] Credit tracking response status:', response.status);
+    // PRODUCTION: console.log('[SaAI-BG] Credit tracking response status:', response.status);
     
     if (!response.ok) {
         const errorText = await response.text();
-        console.error('[SaAI-BG] Credit tracking error response:', errorText);
+        // PRODUCTION: console.error('[SaAI-BG] Credit tracking error response:', errorText);
         throw new Error(`Credit tracking failed: ${response.status} ${response.statusText}`);
     }
     
     const result = await response.json();
-    console.log('[SaAI-BG] Credit tracking response data:', result);
+    // PRODUCTION: console.log('[SaAI-BG] Credit tracking response data:', result);
     debugLog('Credit tracking response:', result);
     
     return result;
@@ -447,11 +457,11 @@ async function handleN8NRequest(data) {
         case 'chat':
             // Check if this is a thread summarization request
             if (payload.action === 'summarize_thread' && payload.threadId) {
-                console.log('[Background] Thread summarization request detected:', {
-                    threadId: payload.threadId,
-                    subjectLine: payload.subjectLine || 'Not provided',
-                    query: payload.query
-                });
+                // PRODUCTION: console.log('[Background] Thread summarization request detected:', {
+                //     threadId: payload.threadId,
+                //     subjectLine: payload.subjectLine || 'Not provided',
+                //     query: payload.query
+                // });
                 // Use the same webhook but with thread context
                 url = 'https://connector.saai.dev/webhook/Chatbot-Nishant';
             } else {
@@ -464,14 +474,17 @@ async function handleN8NRequest(data) {
         case 'feedback':
             url = 'https://connector.saai.dev/webhook/Feedback_error';
             break;
+        case 'dataDeletion':
+            url = 'https://connector.saai.dev/webhook/Feedback_error';
+            break;
         default:
             throw new Error('Invalid endpoint');
     }
     
-    console.log('[Background] Sending request to n8n:', { url, payload, endpoint });
+    // PRODUCTION: console.log('[Background] Sending request to n8n - endpoint:', endpoint, 'url:', url);
     
-    // For feedback, no authentication required - send directly
-    if (endpoint === 'feedback') {
+    // For feedback and dataDeletion, no authentication required - send directly
+    if (endpoint === 'feedback' || endpoint === 'dataDeletion') {
         try {
             const response = await safeRequest(url, {
                 method: 'POST',
@@ -483,25 +496,25 @@ async function handleN8NRequest(data) {
                 _allowErrorResponse: true
             });
             
-            console.log('[Background] Feedback response status:', response.status);
-            console.log('[Background] Feedback response URL:', response.url);
+            // PRODUCTION: console.log(`[Background] ${endpoint} response status:`, response.status);
+            // PRODUCTION: console.log(`[Background] ${endpoint} response URL:`, response.url);
             
             if (response.ok) {
                 const result = await response.json();
-                console.log('[Background] Feedback sent successfully:', result);
+                // PRODUCTION: console.log(`[Background] ${endpoint} sent successfully:`, result);
                 return result;
             } else {
                 const errorText = await response.text();
-                console.error('[Background] Feedback error response:', {
-                    status: response.status,
-                    statusText: response.statusText,
-                    url: response.url,
-                    body: errorText
-                });
-                throw new Error(`Feedback submission failed: ${response.status} - ${errorText || response.statusText}`);
+                // PRODUCTION: console.error(`[Background] ${endpoint} error response:`, {
+                //     status: response.status,
+                //     statusText: response.statusText,
+                //     url: response.url,
+                //     body: errorText
+                // });
+                throw new Error(`${endpoint} submission failed: ${response.status} - ${errorText || response.statusText}`);
             }
         } catch (error) {
-            console.error('[Background] Feedback request failed:', error);
+            // PRODUCTION: console.error(`[Background] ${endpoint} request failed:`, error);
             throw error;
         }
     }
@@ -512,7 +525,7 @@ async function handleN8NRequest(data) {
         throw new Error('No JWT token found. Please authenticate first.');
     }
     
-    console.log('[Background] Sending authenticated request to n8n:', { url, payload });
+    // PRODUCTION: console.log('[Background] Sending authenticated request to n8n - url:', url);
     
     try {
     const response = await safeRequest(url, {
@@ -526,13 +539,13 @@ async function handleN8NRequest(data) {
         _allowErrorResponse: true
     });
         
-        console.log('[Background] n8n response status:', response.status);
-        console.log('[Background] n8n response headers:', response.headers);
+        // PRODUCTION: console.log('[Background] n8n response status:', response.status);
+        // PRODUCTION: console.log('[Background] n8n response headers:', response.headers);
     
     if (!response.ok) {
             // Handle specific error cases
             if (response.status === 401 || response.status === 402 || response.status === 403) {
-                console.log('[Background] JWT token issue (401/402/403), attempting automatic refresh and retry');
+                // PRODUCTION: console.log('[Background] JWT token issue (401/402/403), attempting automatic refresh and retry');
                 
                 try {
                     // Automatically refresh the token
@@ -581,12 +594,36 @@ async function handleN8NRequest(data) {
                     // Don't expose JWT errors to user - return a generic message
                     throw new Error('Service temporarily unavailable. Please try again.');
                 }
+            } else if (response.status === 400) {
+                // Check for token expiration/revocation (invalid_grant)
+                const errorText = await response.text().catch(() => 'Unknown error');
+                let errorData;
+                try {
+                    errorData = JSON.parse(errorText);
+                } catch (e) {
+                    errorData = { error: errorText };
+                }
+                
+                // Check if this is a token expiration error
+                if (errorData.error === 'invalid_grant' || 
+                    (errorData.error_description && errorData.error_description.includes('Token has been expired or revoked'))) {
+                    debugLog('Token expired or revoked - silently disconnecting user');
+                    await silentlyDisconnectUser();
+                    // Return a special response indicating disconnection (not an error)
+                    return { 
+                        disconnected: true,
+                        message: 'Session expired. Please reconnect.'
+                    };
+                }
+                
+                // Other 400 errors - throw normally
+                throw new Error(`n8n webhook error (400): ${errorText}`);
             } else if (response.status === 404) {
-                console.error('[Background] n8n webhook not found (404)');
+                // PRODUCTION: console.error('[Background] n8n webhook not found (404)');
                 // Return a fallback response instead of throwing error
                 return await handleFallbackResponse(endpoint, payload);
             } else if (response.status === 500) {
-                console.error('[Background] n8n 500 error for endpoint:', endpoint, 'URL:', url);
+                // PRODUCTION: console.error('[Background] n8n 500 error for endpoint:', endpoint, 'URL:', url);
                 throw new Error(`n8n server error (500) - webhook ${endpoint} crashed. Check n8n execution logs.`);
             } else {
                 const errorText = await response.text().catch(() => 'Unknown error');
@@ -596,26 +633,38 @@ async function handleN8NRequest(data) {
         
         // Try to parse JSON response
         const responseText = await response.text();
-        console.log('[Background] n8n raw response:', responseText);
+        // PRODUCTION: console.log('[Background] n8n raw response:', responseText);
         
         let result;
         try {
             result = responseText ? JSON.parse(responseText) : {};
         } catch (parseError) {
-            console.warn('[Background] Failed to parse JSON response:', parseError);
+            // PRODUCTION: console.warn('[Background] Failed to parse JSON response:', parseError);
             // If response is not JSON, treat it as text
             result = { message: responseText || 'Response received but not in expected format' };
         }
         
-        console.log('[Background] n8n parsed response:', result);
+        // Check if the response body contains token expiration error
+        if (result.error === 'invalid_grant' || 
+            (result.error_description && result.error_description.includes('Token has been expired or revoked'))) {
+            debugLog('Token expired or revoked in response body - silently disconnecting user');
+            await silentlyDisconnectUser();
+            // Return a special response indicating disconnection (not an error)
+            return { 
+                disconnected: true,
+                message: 'Session expired. Please reconnect.'
+            };
+        }
+        
+        // PRODUCTION: console.log('[Background] n8n parsed response:', result);
         return result;
         
     } catch (error) {
-        console.error('[Background] Network error:', error);
+        // PRODUCTION: console.error('[Background] Network error:', error);
         
         // If it's a network error (not a 404), try fallback
         if (error.name === 'TypeError' || error.message.includes('fetch')) {
-            console.log('[Background] Network error detected, using fallback response');
+            // PRODUCTION: console.log('[Background] Network error detected, using fallback response');
             return await handleFallbackResponse(endpoint, payload);
         }
         
@@ -625,14 +674,14 @@ async function handleN8NRequest(data) {
 
 // Handle fallback responses when n8n is unavailable
 async function handleFallbackResponse(endpoint, payload) {
-    console.log('[Background] Using fallback response for:', endpoint);
+    // PRODUCTION: console.log('[Background] Using fallback response for:', endpoint);
     
     if (endpoint === 'chat') {
         const userMessage = payload.query || payload.message || 'Hello';
         
         // Check if this is a thread summarization request
         if (payload.action === 'summarize_thread' && payload.threadId) {
-            console.log('[Background] Thread summarization fallback for threadId:', payload.threadId);
+            // PRODUCTION: console.log('[Background] Thread summarization fallback for threadId:', payload.threadId);
             const subjectInfo = payload.subjectLine ? ` (Subject: "${payload.subjectLine}")` : '';
             return {
                 message: `I can see you want me to summarize the email thread (ID: ${payload.threadId})${subjectInfo}. However, the n8n webhook is currently unavailable, so I cannot access the thread content to provide a summary. Please check your webhook configuration and try again.`,
@@ -681,11 +730,43 @@ async function handleFallbackResponse(endpoint, payload) {
     };
 }
 
+// OAuth flow lock to prevent concurrent flows
+let oauthInProgress = false;
+
+// Silently disconnect user when token is expired/revoked
+async function silentlyDisconnectUser() {
+    debugLog('Silently disconnecting user - clearing all connection data');
+    try {
+        await chrome.storage.local.remove([
+            'isConnected',
+            'userId',
+            'jwtToken',
+            'refreshToken',
+            'oauthData'
+        ]);
+        debugLog('User disconnected - all connection data cleared');
+    } catch (error) {
+        debugError('Error during silent disconnection:', error);
+    }
+}
+
 // PKCE OAuth flow with n8n webhook
 async function handleOAuthFlow() {
-    console.log('[SaAI-BG] ===== handleOAuthFlow() called =====');
+    // PRODUCTION: console.log('[SaAI-BG] ===== handleOAuthFlow() called =====');
+    
+    // Check both in-memory and persisted lock state
+    const stored = await chrome.storage.local.get(['oauthInProgress']);
+    if (oauthInProgress || stored.oauthInProgress) {
+        debugLog('OAuth flow already in progress, rejecting duplicate request');
+        throw new Error('OAuth flow already in progress. Please wait for the current authentication to complete.');
+    }
+    
+    oauthInProgress = true;
+    // Persist lock state to survive service worker restarts
+    await chrome.storage.local.set({ oauthInProgress: true });
+    
     try {
-        console.log('[SaAI-BG] Starting PKCE OAuth flow with n8n');
+        // PRODUCTION: console.log('[SaAI-BG] Starting PKCE OAuth flow with n8n');
         debugLog('Starting PKCE OAuth flow with n8n');
         
         // Step 1: Call n8n /oauth/start endpoint to get PKCE parameters
@@ -720,7 +801,7 @@ async function handleOAuthFlow() {
             
         } catch (startError) {
             debugError('Failed to get PKCE parameters from /oauth/start:', startError);
-            console.error('[SaAI-BG] OAuth start error:', startError.message);
+            // PRODUCTION: console.error('[SaAI-BG] OAuth start error:', startError.message);
             throw new Error(`Failed to get OAuth parameters: ${startError.message}`);
         }
         
@@ -731,6 +812,8 @@ async function handleOAuthFlow() {
         const scopes = [
             'https://www.googleapis.com/auth/gmail.readonly',
             'https://www.googleapis.com/auth/gmail.compose',
+            'https://www.googleapis.com/auth/gmail.modify',
+            'https://www.googleapis.com/auth/gmail.labels',
             'https://www.googleapis.com/auth/userinfo.email',
             'https://www.googleapis.com/auth/userinfo.profile'
         ];
@@ -750,8 +833,8 @@ async function handleOAuthFlow() {
         debugLog('Using n8n state:', startData.state);
         debugLog('Google OAuth URL:', authUrl);
         
-        // Step 3: Launch OAuth flow
-    return new Promise((resolve, reject) => {
+        // Step 3: Launch OAuth flow - await the Promise so finally block executes after completion
+        const result = await new Promise((resolve, reject) => {
             debugLog('Launching Chrome identity web auth flow...');
         chrome.identity.launchWebAuthFlow({
             url: authUrl,
@@ -811,10 +894,10 @@ async function handleOAuthFlow() {
                             throw new Error('State mismatch in OAuth response');
                         }
                         
-                        debugLog('JWT token extracted:', jwtToken.substring(0, 20) + '...');
-                        debugLog('User ID extracted:', userId);
+                        debugLog('JWT token extracted: [REDACTED]');
+                        debugLog('User ID extracted: [REDACTED]');
                         debugLog('Refresh token extracted:', refreshToken ? 'Present' : 'Not provided');
-                        debugLog('State verified:', returnedState);
+                        debugLog('State verified: [REDACTED]');
                         
                         // Step 5: Store JWT token, refresh token, and user ID
                         const storageData = {
@@ -853,6 +936,9 @@ async function handleOAuthFlow() {
         });
     });
         
+        // Return the result after Promise resolves
+        return result;
+        
     } catch (error) {
         debugError('PKCE OAuth flow failed:', error);
         debugError('PKCE error details:', {
@@ -862,6 +948,15 @@ async function handleOAuthFlow() {
         
         // No fallback - let the OAuth flow fail completely
         throw error;
+    } finally {
+        // Always release the lock, even if flow fails
+        // This executes AFTER the Promise resolves/rejects because we awaited it
+        oauthInProgress = false;
+        chrome.storage.local.remove('oauthInProgress').then(() => {
+            debugLog('OAuth flow lock released from memory and storage');
+        }).catch(() => {
+            debugLog('OAuth flow lock released from memory (storage cleanup failed)');
+        });
     }
 }
 
@@ -869,20 +964,20 @@ async function handleOAuthFlow() {
 chrome.action.onClicked.addListener((tab) => {
     // The popup will handle the connection flow
     // This ensures users connect their Gmail first
-    console.log('Extension icon clicked - popup will handle connection');
+    // PRODUCTION: console.log('Extension icon clicked - popup will handle connection');
 });
 
 // Handle storage changes
 chrome.storage.onChanged.addListener((changes, namespace) => {
     if (namespace === 'local') {
         if (changes.isConnected) {
-            console.log('Connection status updated:', changes.isConnected.newValue);
+            // PRODUCTION: console.log('Connection status updated:', changes.isConnected.newValue);
         }
         if (changes.userId) {
-            console.log('User ID updated:', changes.userId.newValue);
+            // PRODUCTION: console.log('User ID updated:', changes.userId.newValue);
         }
         if (changes.jwtToken) {
-            console.log('JWT token updated:', changes.jwtToken.newValue ? 'Token present' : 'Token removed');
+            // PRODUCTION: console.log('JWT token updated:', changes.jwtToken.newValue ? 'Token present' : 'Token removed');
         }
     }
 });

@@ -1,15 +1,11 @@
-// Simple, reliable logging for production
-function debugLog(...args) {
-  // Temporarily enabled for debugging
-  console.log('[SaAI]', ...args);
-}
-function debugError(...args) {
-  console.error('[SaAI]', ...args); // Always show errors
-}
-function debugWarn(...args) {
-  // Disabled for production - can enable for debugging
-  // console.warn('[SaAI]', ...args);
-}
+// Production-safe logging - ALL logging disabled for Chrome Web Store compliance
+// For local debugging only: Set PRODUCTION_MODE = false in all 3 files
+const PRODUCTION_MODE = true;
+
+// No-op functions for production - completely silent
+function debugLog() {}
+function debugError() {}
+function debugWarn() {}
 
 document.addEventListener('DOMContentLoaded', function() {
     const authorizeBtn = document.getElementById('authorize');
@@ -36,27 +32,56 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
+    // Debounce flag to prevent rapid clicks
+    let isConnecting = false;
+    
     authorizeBtn.addEventListener('click', function() {
-        showStatus('Connecting to Google...', 'info');
+        // Prevent multiple rapid clicks
+        if (isConnecting) {
+            debugLog('OAuth connection already in progress, ignoring click');
+            return;
+        }
         
-        // Send message to background script to handle OAuth
-        chrome.runtime.sendMessage({
-            action: 'sendToN8N',
-            data: {
-                endpoint: 'oauth',
-                payload: { context: 'PopupConnectClicked' }
-            }
-        }, (response) => {
-            if (response?.success) {
-                debugLog('OAuth success response from background:', response.data);
-                showStatus('✅ Connected to Sa.AI!', 'success');
+        // Check if already connected
+        chrome.storage.local.get(['userId', 'isConnected'], function(result) {
+            if (result.userId || result.isConnected) {
+                showStatus('Already connected to Sa.AI!', 'info');
                 authorizeBtn.style.display = 'none';
                 testBtn.style.display = 'block';
-                debugLog('UI updated - authorizeBtn hidden, testBtn shown');
-            } else {
-                debugError('OAuth via background failed:', response?.error);
-                showStatus('❌ Connection failed: ' + (response?.error || 'Unknown error'), 'error');
+                return;
             }
+            
+            // Set connecting flag
+            isConnecting = true;
+            showStatus('Connecting to Google...', 'info');
+            
+            // Send message to background script to handle OAuth
+            chrome.runtime.sendMessage({
+                action: 'sendToN8N',
+                data: {
+                    endpoint: 'oauth',
+                    payload: { context: 'PopupConnectClicked' }
+                }
+            }, (response) => {
+                // Reset connecting flag
+                isConnecting = false;
+                
+                if (response?.success) {
+                    debugLog('OAuth success response from background:', response.data);
+                    showStatus('✅ Connected to Sa.AI!', 'success');
+                    authorizeBtn.style.display = 'none';
+                    testBtn.style.display = 'block';
+                    debugLog('UI updated - authorizeBtn hidden, testBtn shown');
+                } else {
+                    debugError('OAuth via background failed:', response?.error);
+                    // Handle specific error messages
+                    if (response?.error && response.error.includes('already in progress')) {
+                        showStatus('⏳ Authentication in progress. Please wait...', 'info');
+                    } else {
+                        showStatus('❌ Connection failed: ' + (response?.error || 'Unknown error'), 'error');
+                    }
+                }
+            });
         });
     });
 

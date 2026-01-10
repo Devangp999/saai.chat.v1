@@ -1,12 +1,12 @@
 # Sa.AI for Gmail
 
 [![Chrome Web Store](https://img.shields.io/badge/Chrome-Web%20Store-blue)](https://chrome.google.com/webstore)
-[![Version](https://img.shields.io/badge/version-2.2.0-green)]()
+[![Version](https://img.shields.io/badge/version-2.2.3-green)]()
 [![License](https://img.shields.io/badge/license-Proprietary-red)]()
 
 **Your AI-Powered Inbox Assistant**
 
-Transform your Gmail experience with Sa.AI - an intelligent assistant that helps you summarize emails, extract tasks, and chat naturally about your inbox.
+Transform your Inbox experience with Sa.AI - an intelligent assistant that helps you summarize emails, extract tasks, and chat naturally about your inbox.
 
 ## ✨ Features
 
@@ -34,21 +34,6 @@ Your emails are processed securely and never stored permanently. Full GDPR compl
 1. Visit [Sa.AI on Chrome Web Store](#) (coming soon)
 2. Click "Add to Chrome"
 3. Follow the installation prompts
-
-### Manual Installation (Development)
-1. Clone this repository
-```bash
-git clone https://github.com/Devangp999/saai.chat.v1.git
-cd saai.chat.v1
-```
-
-2. Open Chrome and navigate to `chrome://extensions/`
-
-3. Enable "Developer mode" (toggle in top right)
-
-4. Click "Load unpacked" and select the extension folder
-
-5. The Sa.AI icon will appear in your Chrome toolbar
 
 ## 📖 Usage
 
@@ -86,11 +71,15 @@ cd saai.chat.v1
 
 Sa.AI takes your privacy seriously:
 
-- ✅ **Secure OAuth**: Industry-standard Google OAuth 2.0
-- ✅ **No Permanent Storage**: Emails processed in real-time only
-- ✅ **Encrypted Communication**: All data transfers use HTTPS/TLS
-- ✅ **GDPR Compliant**: Full compliance with data protection regulations
-- ✅ **Transparent**: Clear privacy policy and data handling
+- ✅ **Secure OAuth 2.0**: Industry-standard Google OAuth authentication
+- ✅ **On-Demand Access**: Email data accessed only when you use a feature
+- ✅ **Encrypted Communication**: HTTPS/TLS for all transfers, AES-256 for storage
+- ✅ **No Data Selling**: We never sell your data or use it for advertising
+- ✅ **Transparent AI Processing**: Uses trusted providers (OpenAI, Perplexity) for responses only
+- ✅ **User Control**: Delete your data anytime at devang@saai.dev
+- ✅ **Full Compliance**: GDPR, CCPA, and Google API Services User Data Policy
+
+**Important:** Sa.AI is independent from Google and Gmail. We only access your Gmail data when you actively use features.
 
 [Read Full Privacy Policy](PRIVACY_POLICY.md)
 
@@ -100,7 +89,7 @@ Sa.AI takes your privacy seriously:
 - **Manifest Version**: 3 (latest Chrome extension standard)
 - **Frontend**: Vanilla JavaScript, CSS3
 - **Authentication**: Google OAuth 2.0
-- **AI Backend**: Secure API (connector.saai.dev)
+- **AI Backend**: Secure API 
 - **Storage**: Chrome Storage API (local only)
 
 ### Permissions Explained
@@ -146,13 +135,17 @@ Sa.AI takes your privacy seriously:
 
 ## 🔄 Updates & Changelog
 
-### Version 2.2.0 (Current)
+### Version 2.2.3 (Current)
+- ✅ Production-safe logging (all console statements disabled)
+- ✅ Enhanced security and privacy measures
+- ✅ Updated comprehensive privacy policy
 - ✅ Elegant toast notification system
 - ✅ Enhanced feedback and issue reporting
 - ✅ Improved confirmation modals
 - ✅ Text updates: "Inbox assistant" branding
 - ✅ Better task management with sender info
 - ✅ Voice mode improvements
+- ✅ Cross-window messaging security fixes
 
 ### Version 2.0.0
 - Complete UI redesign with modern aesthetics
