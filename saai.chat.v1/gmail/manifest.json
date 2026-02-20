@@ -29,7 +29,7 @@
   "content_scripts": [
     {
       "matches": ["https://mail.google.com/*"],
-      "js": ["content.js"],
+      "js": ["content-gmail.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
     }
@@ -38,11 +38,11 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "Sa.AI - AI Inbox Assistant",
-    "default_icon": {
-      "16": "icons/icon-16.png",
-      "48": "icons/icon-48.png",
-      "128": "icons/icon-128.png"
-    }
+      "default_icon": {
+        "16": "icons/icon-16.png",
+        "48": "icons/icon-48.png",
+        "128": "icons/icon-128.png"
+      }
   },
   
   "icons": {

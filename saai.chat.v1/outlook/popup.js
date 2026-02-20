@@ -1,6 +1,6 @@
 // Production-safe logging - ALL logging disabled for Chrome Web Store compliance
 // For local debugging only: Set PRODUCTION_MODE = false in all 3 files
-const PRODUCTION_MODE = true;
+const PRODUCTION_MODE = false; // TEMPORARILY ENABLED FOR DEBUGGING
 
 // No-op functions for production - completely silent
 function debugLog() {}
@@ -11,17 +11,23 @@ document.addEventListener('DOMContentLoaded', function() {
     const authorizeBtn = document.getElementById('authorize');
     const testBtn = document.getElementById('test-connection');
     const statusDiv = document.getElementById('status');
+    
+    // Log extension redirect URI for Azure configuration
+    const extensionRedirectUri = chrome.identity.getRedirectURL();
+    console.log('🔑 EXTENSION REDIRECT URI (add this to Azure):', extensionRedirectUri);
+    console.log('📋 Copy this URI and add it to Azure App Registration → Authentication → Redirect URIs');
 
-    chrome.storage.local.get(['userId', 'isConnected'], function(result) {
+    chrome.storage.local.get(['userId', 'isConnected', 'provider'], function(result) {
         debugLog('Popup loaded, storage result:', result);
-        if (result.userId) {
-            // If userId is present, ensure isConnected is set
-            chrome.storage.local.set({ isConnected: true });
+        // Check if connected and provider is Outlook
+        if (result.userId && (result.provider === 'outlook' || !result.provider)) {
+            // If userId is present and provider is Outlook (or not set), ensure isConnected is set
+            chrome.storage.local.set({ isConnected: true, provider: 'outlook' });
             debugLog('Found userId, setting isConnected and showing test button');
             showStatus('Connected to Sa.AI Inbox Assistant', 'success');
             authorizeBtn.style.display = 'none';
             testBtn.style.display = 'block';
-        } else if (result.isConnected) {
+        } else if (result.isConnected && (result.provider === 'outlook' || !result.provider)) {
             // Fallback for legacy state
             debugLog('Found legacy isConnected, showing test button');
             showStatus('Connected to Sa.AI Inbox Assistant', 'success');
@@ -43,8 +49,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         // Check if already connected
-        chrome.storage.local.get(['userId', 'isConnected'], function(result) {
-            if (result.userId || result.isConnected) {
+        chrome.storage.local.get(['userId', 'isConnected', 'provider'], function(result) {
+            if ((result.userId || result.isConnected) && (result.provider === 'outlook' || !result.provider)) {
                 showStatus('Already connected to Sa.AI!', 'info');
                 authorizeBtn.style.display = 'none';
                 testBtn.style.display = 'block';
@@ -53,18 +59,35 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // Set connecting flag
             isConnecting = true;
-            showStatus('Connecting to Google...', 'info');
+            showStatus('Connecting to Microsoft...', 'info');
             
             // Send message to background script to handle OAuth
+            debugLog('Sending OAuth request to background script...');
             chrome.runtime.sendMessage({
                 action: 'sendToN8N',
                 data: {
                     endpoint: 'oauth',
-                    payload: { context: 'PopupConnectClicked' }
+                    payload: { context: 'OutlookConnectClicked' }
                 }
             }, (response) => {
                 // Reset connecting flag
                 isConnecting = false;
+                
+                // Check for Chrome runtime errors
+                if (chrome.runtime.lastError) {
+                    debugError('Chrome runtime error:', chrome.runtime.lastError);
+                    showStatus('❌ Connection failed: ' + chrome.runtime.lastError.message, 'error');
+                    return;
+                }
+                
+                // Check if response exists
+                if (!response) {
+                    debugError('No response from background script');
+                    showStatus('❌ No response from extension. Please reload and try again.', 'error');
+                    return;
+                }
+                
+                debugLog('Response received from background:', response);
                 
                 if (response?.success) {
                     debugLog('OAuth success response from background:', response.data);
@@ -77,6 +100,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Handle specific error messages
                     if (response?.error && response.error.includes('already in progress')) {
                         showStatus('⏳ Authentication in progress. Please wait...', 'info');
+                    } else if (response?.error && response.error.includes('NOT_WHITELISTED')) {
+                        showStatus('❌ User not in allow-list. Please contact support.', 'error');
+                    } else if (response?.error && response.error.includes('Invalid State')) {
+                        showStatus('❌ Authentication error. Please try again.', 'error');
                     } else {
                         showStatus('❌ Connection failed: ' + (response?.error || 'Unknown error'), 'error');
                     }
@@ -89,7 +116,13 @@ document.addEventListener('DOMContentLoaded', function() {
         debugLog('Test button clicked');
         chrome.tabs.query({active: true, currentWindow: true}, function(tabs) {
             debugLog('Current tab:', tabs[0]);
-            if (tabs[0].url.includes('mail.google.com')) {
+            const isOutlook = tabs[0].url && (
+                tabs[0].url.includes('outlook.office.com') || 
+                tabs[0].url.includes('outlook.live.com') || 
+                tabs[0].url.includes('outlook.com')
+            );
+            
+            if (isOutlook) {
                 debugLog('Attempting to communicate with tab:', tabs[0].id);
                 
                 // Ping first to check if content script is already loaded
@@ -99,7 +132,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         debugLog('Content script not found, injecting...');
                         chrome.scripting.executeScript({
                             target: { tabId: tabs[0].id },
-                            files: ['content.js']
+                            files: ['content-outlook.js']
                         }, function() {
                             if (chrome.runtime.lastError) {
                                 debugError('Script injection error:', chrome.runtime.lastError);
@@ -119,8 +152,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                 });
             } else {
-                debugLog('Not on Gmail, current URL:', tabs[0].url);
-                showStatus('Please open Gmail first to use the assistant', 'error');
+                debugLog('Not on Outlook, current URL:', tabs[0].url);
+                showStatus('Please open Outlook first to use the assistant', 'error');
             }
         });
     });

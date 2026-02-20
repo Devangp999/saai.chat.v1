@@ -250,7 +250,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
             debugLog('Content script missing, injecting on tab', tabId);
             chrome.scripting.executeScript({
                 target: {tabId: tabId},
-                files: ['content.js']
+                files: ['content-gmail.js']
             }).catch((injectError) => {
                 debugError('Failed to inject content script:', injectError);
             });
