@@ -1,14 +1,43 @@
 // Sa.AI Inbox Assistant Content Script
 // Complete rewrite for seamless Outlook integration
+// Wrapped in IIFE so re-injection (manifest + programmatic) does not redeclare globals
+(function() {
+'use strict';
 
 // Production-safe logging - ALL logging disabled for Chrome Web Store compliance
 // For local debugging only: Set PRODUCTION_MODE = false in all 3 files
-const PRODUCTION_MODE = true;
+var PRODUCTION_MODE = false;  // ENABLED FOR DEBUGGING – set true when done
 
 // No-op functions for production - completely silent
 function debugLog() {}
 function debugError() {}
 function debugWarn() {}
+
+// Message shown when extension was reloaded and content script is orphaned (no receiving end)
+var SAAI_REFRESH_PAGE_MSG = 'The extension was reloaded or updated. Please refresh this page (F5 or reload) to connect again.';
+
+function isExtensionContextInvalidated(err) {
+  if (!err || !err.message) return false;
+  var msg = (err.message || '').toLowerCase();
+  return (
+    msg.indexOf('receiving end does not exist') !== -1 ||
+    msg.indexOf('extension context invalidated') !== -1 ||
+    msg.indexOf('could not establish connection') !== -1
+  );
+}
+
+function showRefreshPageMessage(chatArea) {
+  var text = SAAI_REFRESH_PAGE_MSG;
+  if (chatArea) {
+    appendMessage('bot', text, chatArea);
+  } else {
+    var sidebar = document.getElementById('saai-outlook-sidebar');
+    if (sidebar) {
+      var area = sidebar.querySelector('#saai-chat-area');
+      if (area) appendMessage('bot', text, area);
+    }
+  }
+}
 
 // Robust network request wrapper with timeout and error handling
 async function safeRequest(url, options = {}, timeout = 50000) {
@@ -1277,17 +1306,14 @@ async function handleVoiceTurn(userText, indicator, confidence = 1) {
     voiceMode: true
   };
   
-  // Option A: Always include subject line if available (consistent behavior)
-  if (isOnThreadPage && subjectLine) {
-    payload.subjectLine = subjectLine;
-    debugLog('[Voice] Including subject line from current thread:', subjectLine);
+  // When a thread is open: send threadId and subjectLine for both draft and summarize
+  if (isOnThreadPage) {
+    if (threadId) payload.threadId = threadId;
+    payload.subjectLine = subjectLine || (document.title && document.title.split(/\s*[-|]\s*/)[0].trim()) || '';
+    if (payload.subjectLine || payload.threadId) debugLog('[Voice] Including thread context:', { threadId: threadId || 'none', subjectLine: payload.subjectLine || 'none' });
   }
-  
-  // Add thread information if this is a summarization request
-  if (isSummarizeThreadRequest && isOnThreadPage && threadId) {
+  if (isSummarizeThreadRequest && isOnThreadPage) {
     payload.action = 'summarize_thread';
-    payload.threadId = threadId;
-    debugLog('[Voice] Adding thread summarization data:', { threadId, subjectLine });
   }
   
   let replyText = 'I understand.';
@@ -1584,61 +1610,6 @@ function updateVoiceIndicator(state, message) {
       bars.forEach(bar => bar.style.background = '#ef4444');
       break;
   }
-}
-
-// Voice commands handler
-function handleVoiceCommands(text) {
-  const lowerText = text.toLowerCase();
-  
-  if (lowerText.includes('stop') || lowerText.includes('exit voice')) {
-    const indicator = document.getElementById('voice-indicator');
-    const exitBtn = document.querySelector('#voice-exit-btn');
-    const voiceBtn = document.querySelector('#voice-btn');
-    exitVoiceMode(indicator, exitBtn, voiceBtn);
-    return true;
-  }
-  
-  if (lowerText.includes('repeat') || lowerText.includes('say again')) {
-    const lastResponse = voiceSession.segments
-      .filter(s => s.role === 'assistant')
-      .pop();
-    if (lastResponse) {
-      speak(lastResponse.text);
-      return true;
-    }
-  }
-  
-  if (lowerText.includes('clear chat') || lowerText.includes('start over')) {
-    voiceSession.segments = [];
-    speak('Chat cleared. How can I help you?');
-    return true;
-  }
-  
-  if (lowerText.includes('slower') || lowerText.includes('slow down')) {
-    if (voiceSpeed > 1.0) {
-      const newSpeed = voiceSpeed === 1.5 ? 1.25 : 1.0;
-      const btn100 = document.querySelector('#voice-speed-100');
-      const btn125 = document.querySelector('#voice-speed-125');
-      const btn150 = document.querySelector('#voice-speed-150');
-      setVoiceSpeed(newSpeed, btn100, btn125, btn150);
-      speak('Speed reduced');
-      return true;
-    }
-  }
-  
-  if (lowerText.includes('faster') || lowerText.includes('speed up')) {
-    if (voiceSpeed < 1.5) {
-      const newSpeed = voiceSpeed === 1.0 ? 1.25 : 1.5;
-      const btn100 = document.querySelector('#voice-speed-100');
-      const btn125 = document.querySelector('#voice-speed-125');
-      const btn150 = document.querySelector('#voice-speed-150');
-      setVoiceSpeed(newSpeed, btn100, btn125, btn150);
-      speak('Speed increased');
-      return true;
-    }
-  }
-  
-  return false;
 }
 
 // === VOICE QUALITY IMPROVEMENTS ===
@@ -3073,24 +3044,68 @@ function isThreadPage() {
   const currentUrl = window.location.href;
   // Check if URL contains Outlook message/thread patterns
   // Examples:
-  // - /mail/id/... (new Outlook)
-  // - /owa/?ItemID=... (classic Outlook)
-  // - /mail/?itemid=...
-  // - URL contains message ID in path or query params
+  // - outlook.live.com: /mail/0/inbox/id/AQQk... (Outlook Live)
+  // - outlook.office.com: /mail/id/... or /mail/0/inbox/id/...
+  // - /owa/?ItemID=... (classic OWA)
+  // - ?itemid=... (query param)
   const threadPatterns = [
-    /\/mail\/id\//i,           // New Outlook: /mail/id/...
-    /\/owa\/.*[?&]ItemID=/i,   // Classic Outlook: /owa/?ItemID=...
-    /[?&]itemid=/i,             // Query parameter: ?itemid=...
-    /\/mail\/.*[?&]id=/i        // Mail with ID parameter
+    /\/mail\/[^/]*\/id\//i,     // Outlook Live: /mail/0/inbox/id/...
+    /\/mail\/id\//i,            // New Outlook (short): /mail/id/...
+    /\/owa\/.*[?&]ItemID=/i,    // Classic OWA: /owa/?ItemID=...
+    /[?&]itemid=/i,             // Query: ?itemid=...
+    /[?&]ItemID=/i,             // Query: ?ItemID=...
+    /\/mail\/.*[?&]id=/i        // Mail with id param
   ];
   return threadPatterns.some(pattern => pattern.test(currentUrl));
 }
 
-// Gather thread context in one call
+/**
+ * Get threadId and subjectLine from DOM in one pass (same row/source) for consistency
+ * @returns {{ threadId: string|null, subjectLine: string|null }}
+ */
+function getThreadContextFromDOM() {
+  const idInHref = idInHrefRegex;
+  let linkWithId = null;
+  let threadId = null;
+
+  const selectedRow = document.querySelector('[aria-selected="true"], [data-selected="true"], .is-selected, [class*="selected"][class*="item"]');
+  if (selectedRow) {
+    linkWithId = selectedRow.querySelector('a[href*="/id/"]');
+    if (linkWithId) {
+      const m = (linkWithId.getAttribute('href') || '').match(idInHref);
+      if (m && m[1]) threadId = decodeId(m[1]);
+    }
+  }
+  if (!threadId) {
+    const links = document.querySelectorAll('a[href*="/id/"]');
+    for (const a of links) {
+      const m = (a.getAttribute('href') || '').match(idInHref);
+      if (m && m[1]) {
+        threadId = decodeId(m[1]);
+        linkWithId = a;
+        break;
+      }
+    }
+  }
+  const subjectLine = extractSubjectFromRowOrPage(linkWithId) || extractSubjectLine();
+  return { threadId, subjectLine };
+}
+
+// Gather thread context: URL first, then DOM (same source for threadId + subject) for draft/summarize
 function getThreadContext() {
-  const isOnThreadPage = isThreadPage();
-  const threadId = extractThreadId();
-  const subjectLine = extractSubjectLine();
+  const urlHasThread = isThreadPage();
+  let threadId = extractThreadId();
+  let subjectLine = extractSubjectLine();
+
+  if (!threadId && window.location.pathname.indexOf('/mail/') !== -1) {
+    const fromDom = getThreadContextFromDOM();
+    if (fromDom.threadId) threadId = fromDom.threadId;
+    if (fromDom.subjectLine) subjectLine = fromDom.subjectLine;
+  }
+  if (!subjectLine && (urlHasThread || threadId)) {
+    subjectLine = extractSubjectLine();
+  }
+  const isOnThreadPage = urlHasThread || !!threadId;
   return { isOnThreadPage, threadId, subjectLine };
 }
 
@@ -3110,10 +3125,10 @@ function extractThreadId() {
   
   // Try different Outlook URL patterns
   
-  // Pattern 1: New Outlook - /mail/id/...
-  const pathMatch = currentUrl.match(/\/mail\/id\/([A-Za-z0-9%_-]+)/i);
-  if (pathMatch) {
-    return decodeURIComponent(pathMatch[1]);
+  // Pattern 1: /id/XXX anywhere in path (covers /mail/id/XXX and /mail/0/inbox/id/XXX; ID can be base64 with +, %, =)
+  const idPathMatch = currentUrl.match(/\/id\/([A-Za-z0-9%_.=+-]+)/i);
+  if (idPathMatch) {
+    return decodeURIComponent(idPathMatch[1]);
   }
   
   // Pattern 2: Query parameter itemid or ItemID
@@ -3123,17 +3138,105 @@ function extractThreadId() {
   }
   
   // Pattern 3: Classic OWA - /owa/?ItemID=...
-  const owaMatch = currentUrl.match(/[?&]ItemID=([A-Za-z0-9%_-]+)/i);
+  const owaMatch = currentUrl.match(/[?&]ItemID=([A-Za-z0-9%_.=-]+)/i);
   if (owaMatch) {
     return decodeURIComponent(owaMatch[1]);
   }
   
-  // Pattern 4: ID in path after /mail/
-  const mailIdMatch = currentUrl.match(/\/mail\/[^/]+\/([A-Za-z0-9%_-]+)/i);
-  if (mailIdMatch) {
-    return decodeURIComponent(mailIdMatch[1]);
+  return null;
+}
+
+var idInHrefRegex = /\/id\/([A-Za-z0-9%_.=+-]+)/i;
+
+function decodeId(idStr) {
+  try {
+    return decodeURIComponent(idStr);
+  } catch (e) {
+    return idStr;
   }
-  
+}
+
+/**
+ * Try to get thread/message ID from the DOM when URL has no /id/ (e.g. reading pane at /mail/0/)
+ * Prefers selected row / reading pane so we get the visible message.
+ * @returns {string|null} Message/thread ID or null
+ */
+function extractThreadIdFromDOM() {
+  const idInHref = idInHrefRegex;
+  // 1. URL hash (e.g. #/mail/0/inbox/id/XXX)
+  const hash = window.location.hash || '';
+  const hashMatch = hash.match(idInHref);
+  if (hashMatch && hashMatch[1]) return decodeId(hashMatch[1]);
+
+  // 2. Selected list row: [aria-selected="true"] or similar, then link with /id/
+  const selectedRow = document.querySelector('[aria-selected="true"], [data-selected="true"], .is-selected, [class*="selected"][class*="item"], [class*="Selected"][class*="Item"]');
+  if (selectedRow) {
+    const link = selectedRow.querySelector('a[href*="/id/"]');
+    if (link) {
+      const m = (link.getAttribute('href') || '').match(idInHref);
+      if (m && m[1]) return decodeId(m[1]);
+    }
+  }
+
+  // 3. Any link with /id/ inside selected/focused/main/reading pane (prefer by order)
+  const links = Array.from(document.querySelectorAll('a[href*="/id/"]'));
+  const priorityContainers = ['[aria-selected="true"]', '[role="main"]', '[class*="readingPane"]', '[data-app-section="Mail"]', '[class*="ReadingPane"]'];
+  for (const sel of priorityContainers) {
+    const container = document.querySelector(sel);
+    if (!container) continue;
+    for (const a of links) {
+      if (!container.contains(a)) continue;
+      const m = (a.getAttribute('href') || '').match(idInHref);
+      if (m && m[1]) return decodeId(m[1]);
+    }
+  }
+
+  // 4. First link with /id/ in document (often the open message in list)
+  for (const a of links) {
+    const m = (a.getAttribute('href') || '').match(idInHref);
+    if (m && m[1]) return decodeId(m[1]);
+  }
+
+  // 5. Data attributes (selected or main first)
+  const withDataId = document.querySelector('[aria-selected="true"] [data-item-id], [aria-selected="true"] [data-id], [role="main"] [data-item-id], [data-item-id], [data-id], [data-message-id]');
+  if (withDataId) {
+    const id = withDataId.getAttribute('data-item-id') || withDataId.getAttribute('data-id') || withDataId.getAttribute('data-message-id');
+    if (id && id.length > 10) return id.trim();
+  }
+  return null;
+}
+
+/**
+ * Get subject from the same row/element that contains the thread link (for consistency with threadId)
+ * @param {Element} [anchor] - Optional link element that has href with /id/; subject is taken from its row
+ * @returns {string|null}
+ */
+function extractSubjectFromRowOrPage(anchor) {
+  const notSubject = /^(inbox|focused|other|re|fw|fwd|draft|sent|unread|\d{1,2}\/\d{1,2}|\d{1,2}:\d{2})$/i;
+  const maxLen = 400;
+
+  if (anchor) {
+    const row = anchor.closest('[role="listitem"], [role="row"], [class*="listItem"], [class*="ListItem"], [class*="mailListItem"], tr');
+    if (row) {
+      const spans = row.querySelectorAll('span, div, a');
+      let best = '';
+      for (const s of spans) {
+        const t = (s.textContent || '').trim();
+        if (t.length > best.length && t.length <= maxLen && !notSubject.test(t) && !/^\d{1,2}\s*(am|pm)$/i.test(t))
+          best = t;
+      }
+      if (best) return best;
+    }
+  }
+
+  const main = document.querySelector('[role="main"], [data-app-section="Mail"], [class*="readingPane"]');
+  if (main) {
+    const headings = main.querySelectorAll('h1, h2, h3, [role="heading"]');
+    for (const h of headings) {
+      const t = (h.textContent || '').trim();
+      if (t && t.length <= maxLen && !notSubject.test(t)) return t;
+    }
+  }
   return null;
 }
 
@@ -3264,48 +3367,68 @@ function getCurrentPageContext() {
 }
 
 /**
- * Extract subject line from the current Outlook thread/message
+ * Extract subject line from the current Outlook thread/message (URL thread view or reading pane)
  * @returns {string|null} Subject line or null if not found
  */
 function extractSubjectLine() {
-  if (!isThreadPage()) {
+  const onMailView = window.location.pathname.indexOf('/mail/') !== -1;
+  if (!isThreadPage() && !onMailView) {
     return null;
   }
   
-  // Try multiple selectors to find the subject line
   const subjectSelectors = [
-    // Primary subject selector
+    // Gmail-style (shared codebase)
     'h2[data-thread-perm-id]',
-    // Alternative subject selectors
     '.hP',
     '[data-thread-perm-id] h2',
     '.gD h2',
-    // Outlook's subject selectors
-    '[role="main"] h2',
     '.adn h2',
-    // Fallback selectors
-    'h2',
-    '.subject'
+    // Outlook / Fluent: common patterns
+    '[role="main"] h1',
+    '[role="main"] h2',
+    '[role="main"] h3',
+    '[role="heading"]',
+    '.readingPane h1', '.readingPane h2', '.readingPane h3',
+    '[class*="subject"]', '[class*="Subject"]',
+    '[class*="messageHeader"] h2', '[class*="messageHeader"] h1',
+    '[aria-label*="Subject"]', '[aria-label*="subject"]',
+    // Generic in main content
+    '[role="main"] h2',
+    'h2', 'h1', '.subject'
   ];
   
-  for (const selector of subjectSelectors) {
-    const subjectElement = document.querySelector(selector);
-    if (subjectElement) {
-      const subject = subjectElement.textContent?.trim();
-      if (subject && subject.length > 0) {
-        debugLog('Subject found using selector:', selector, 'Subject:', subject);
+  for (let i = 0; i < subjectSelectors.length; i++) {
+    const el = document.querySelector(subjectSelectors[i]);
+    if (el) {
+      const subject = (el.textContent || '').trim();
+      if (subject && subject.length > 0 && subject.length < 500) {
+        debugLog('Subject found using selector:', subjectSelectors[i], 'Subject:', subject);
         return subject;
       }
     }
   }
   
-  // If no subject found, try to extract from page title
-  const pageTitle = document.title;
-  if (pageTitle && pageTitle.includes(' - ')) {
-    const subject = pageTitle.split(' - ')[0].trim();
-    if (subject && subject.length > 0) {
-      debugLog('Subject extracted from page title:', subject);
-      return subject;
+  // First heading in main (any h1/h2/h3) to catch Outlook reading pane
+  const main = document.querySelector('[role="main"], .readingPane, [data-app-section="Mail"]');
+  if (main) {
+    const heading = main.querySelector('h1, h2, h3');
+    if (heading) {
+      const t = (heading.textContent || '').trim();
+      if (t && t.length > 0 && t.length < 500) return t;
+    }
+  }
+  
+  // Page title: "Subject - Outlook" or "Subject | Microsoft Outlook" or "Outlook - Subject"
+  const pageTitle = document.title || '';
+  if (pageTitle) {
+    const parts = pageTitle.split(/\s*[-|]\s*/);
+    for (let j = 0; j < parts.length; j++) {
+      const candidate = parts[j].trim();
+      if (candidate && candidate.length > 0 && candidate.length < 500 &&
+          !/^outlook$/i.test(candidate) && !/^microsoft$/i.test(candidate)) {
+        debugLog('Subject from page title:', candidate);
+        return candidate;
+      }
     }
   }
   
@@ -3542,9 +3665,7 @@ async function handleSendMessage() {
     const isSummarizeRequest = isSummarizationRequest(message);
     const isInboxSummarizeRequest = isInboxSummarizationRequest(message);
     const isDraftRequest = isDraftOrReplyRequest(message);
-    const threadId = extractThreadId();
-    const isOnThreadPage = isThreadPage();
-    const subjectLine = extractSubjectLine();
+    const { isOnThreadPage, threadId, subjectLine } = getThreadContext();
     
     debugLog('Message analysis:', {
       message,
@@ -3561,23 +3682,19 @@ async function handleSendMessage() {
     
     // Validation 1: Draft/Reply requests require an open thread
     if (isDraftRequest && !isOnThreadPage) {
-      // Remove typing indicator
-      if (typingIndicator) {
-        typingIndicator.remove();
-      }
-      
+      if (typingIndicator) typingIndicator.remove();
       appendMessage('bot', 'Open a thread for this process and then prompt again.', chatArea);
       return;
     }
     
-    // Validation 2: Thread summarization requests require an open thread (inbox summarization is allowed)
+    // Validation 2: Thread summarization requires a detected thread (URL or DOM)
     if (isSummarizeRequest && !isInboxSummarizeRequest && !isOnThreadPage) {
-      // Remove typing indicator
-      if (typingIndicator) {
-        typingIndicator.remove();
-      }
-      
-      appendMessage('bot', 'Open a thread for this process and then prompt again.', chatArea);
+      if (typingIndicator) typingIndicator.remove();
+      const onMailView = window.location.pathname.indexOf('/mail/') !== -1;
+      const msg = onMailView
+        ? 'We couldn\'t detect which message is open. Try opening the email in its own tab (right‑click the email → Open in new tab), then ask again.'
+        : 'Open a thread for this process and then prompt again.';
+      appendMessage('bot', msg, chatArea);
       return;
     }
     
@@ -3589,21 +3706,17 @@ async function handleSendMessage() {
       sidebarWidth: SIDEBAR_WIDTH // Add sidebar width for debugging
     };
     
-    // Option A: Always include subject line if available (consistent behavior)
-    if (isOnThreadPage && subjectLine) {
-      payload.subjectLine = subjectLine;
-      debugLog('Including subject line from current thread:', subjectLine);
+    // When a thread is open: always send threadId and subjectLine for draft and summarize (backend needs both)
+    if (isOnThreadPage) {
+      if (threadId) payload.threadId = threadId;
+      payload.subjectLine = subjectLine || (document.title && document.title.split(/\s*[-|]\s*/)[0].trim()) || '';
+      if (payload.subjectLine) debugLog('Including thread context:', { threadId: payload.threadId || 'none', subjectLine: payload.subjectLine });
     }
-    
-    // Add thread information if this is a summarization request
-    if (isSummarizeRequest && isOnThreadPage && threadId) {
+
+    // Summarize thread: mark action so backend can resolve conversation
+    if (isSummarizeRequest && isOnThreadPage) {
       payload.action = 'summarize_thread';
-      payload.threadId = threadId;
-      debugLog('Adding thread summarization data:', { 
-        threadId, 
-        action: 'summarize_thread',
-        subjectLine: subjectLine || 'Not found'
-      });
+      debugLog('Adding thread summarization data:', { threadId: payload.threadId || 'none', subjectLine: payload.subjectLine || 'none' });
     }
     
     debugLog('Sending message to n8n');
@@ -3955,6 +4068,10 @@ async function handleSendMessage() {
       return;
     }
     
+    if (isExtensionContextInvalidated(error)) {
+      showRefreshPageMessage(chatArea);
+      return;
+    }
     appendMessage('bot', `Error: ${error.message}`, chatArea);
   }
 }
@@ -5570,6 +5687,13 @@ function startOAuthFlow() {
       // Reset flag after response
       oauthFlowInProgress = false;
       
+      // Extension was reloaded - content script is orphaned (no receiving end)
+      if (chrome.runtime.lastError && isExtensionContextInvalidated(chrome.runtime.lastError)) {
+        showStatus(SAAI_REFRESH_PAGE_MSG, 'error');
+        showRefreshPageMessage(null); // Show in sidebar chat area if open
+        return;
+      }
+      
       // PRODUCTION: console.log('[SaAI-Content] OAuth response received:', response);
     debugLog('OAuth response received:', response);
     if (response?.success) {
@@ -5994,7 +6118,7 @@ async function showTaskModal() {
     }
     
     // Call the webhook to extract tasks
-    const response = await safeRequest('https://connector.saai.dev/webhook/Task-Management', {
+    const response = await safeRequest('https://connector.saai.dev/webhook/task-management-outlook', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -6328,7 +6452,7 @@ function addTaskModalEventListeners(modal) {
           }
           
           // Send delete task request to webhook
-          const response = await safeRequestWithRetry('https://connector.saai.dev/webhook/Task-Management', {
+          const response = await safeRequestWithRetry('https://connector.saai.dev/webhook/task-management-outlook', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -6905,7 +7029,7 @@ async function addManualTask(taskText, priority = 'medium', fromValue = '') {
     }
     
     // Send manual task to webhook for Supabase storage
-    const response = await safeRequestWithRetry('https://connector.saai.dev/webhook/Task-Management', {
+    const response = await safeRequestWithRetry('https://connector.saai.dev/webhook/task-management-outlook', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -7782,3 +7906,4 @@ if (!sidebarCheckInterval) {
 
 } // Close the if block for duplicate script prevention
 
+})(); // End IIFE

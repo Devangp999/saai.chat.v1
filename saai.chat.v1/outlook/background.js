@@ -53,7 +53,9 @@ async function safeRequest(url, options = {}, timeout = 90000) {
 
 // Feature flags
 const FEATURES = {
-    heartbeatEnabled: false
+    heartbeatEnabled: false,
+    // Set to true when n8n webhook outlook/session/renew-outlook is ready; until then, 401/403 will ask user to reconnect
+    outlookTokenRefreshEnabled: true
 };
 
 chrome.runtime.onInstalled.addListener(async (details) => {
@@ -334,7 +336,7 @@ async function refreshJWTToken() {
             throw new Error('No userId found. Please re-authenticate.');
         }
         
-        const refreshResponse = await safeRequest('https://connector.saai.dev/webhook/outlook/session/renew', {
+        const refreshResponse = await safeRequest('https://connector.saai.dev/webhook/outlook/session/renew-outlook', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -480,13 +482,13 @@ async function handleN8NRequest(data) {
                 //     query: payload.query
                 // });
                 // Use the same webhook but with thread context
-                url = 'https://connector.saai.dev/webhook/Chatbot-Nishant';
+                url = 'https://connector.saai.dev/webhook/outlook/cahtbot';
             } else {
-                url = 'https://connector.saai.dev/webhook/Chatbot-Nishant';
+                url = 'https://connector.saai.dev/webhook/outlook/cahtbot';
             }
             break;
         case 'task':
-            url = 'https://connector.saai.dev/webhook/Task-Management';
+            url = 'https://connector.saai.dev/webhook/task-management-outlook';
             break;
         case 'feedback':
             url = 'https://connector.saai.dev/webhook/Feedback_error';
@@ -562,7 +564,11 @@ async function handleN8NRequest(data) {
     if (!response.ok) {
             // Handle specific error cases
             if (response.status === 401 || response.status === 402 || response.status === 403) {
-                // PRODUCTION: console.log('[Background] JWT token issue (401/402/403), attempting automatic refresh and retry');
+                // Token refresh paused until n8n outlook/session/renew is set up
+                if (!FEATURES.outlookTokenRefreshEnabled) {
+                    debugLog('401/403 received - token refresh disabled, asking user to reconnect');
+                    throw new Error('Session expired. Please reconnect your Outlook account (click Connect in the sidebar) and try again.');
+                }
                 
                 try {
                     // Automatically refresh the token
@@ -608,8 +614,8 @@ async function handleN8NRequest(data) {
                     }
                 } catch (refreshError) {
                     debugError('Automatic token refresh failed:', refreshError);
-                    // Don't expose JWT errors to user - return a generic message
-                    throw new Error('Service temporarily unavailable. Please try again.');
+                    // Tell user to reconnect so they get a fresh session
+                    throw new Error('Session expired. Please reconnect your Outlook account (click Connect in the sidebar) and try again.');
                 }
             } else if (response.status === 400) {
                 // Check for token expiration/revocation (invalid_grant)
@@ -723,7 +729,7 @@ async function handleFallbackResponse(endpoint, payload) {
         
         // Find the best matching response
         const lowerMessage = userMessage.toLowerCase();
-        let response = 'I understand you\'re asking about "' + userMessage + '". The n8n webhook is currently unavailable. Please check your webhook configuration at: https://connector.saai.dev/webhook/Chatbot-Nishant';
+        let response = 'I understand you\'re asking about "' + userMessage + '". The n8n webhook is currently unavailable. Please check your webhook configuration at: https://connector.saai.dev/webhook/outlook/cahtbot';
         
         for (const [key, value] of Object.entries(mockResponses)) {
             if (lowerMessage.includes(key)) {

@@ -334,7 +334,7 @@ async function refreshJWTToken() {
             throw new Error('No userId found. Please re-authenticate.');
         }
         
-        const refreshResponse = await safeRequest('https://connector.saai.dev/webhook/outlook/session/renew', {
+        const refreshResponse = await safeRequest('https://connector.saai.dev/webhook/outlook/session/renew-outlook', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -480,13 +480,13 @@ async function handleN8NRequest(data) {
                 //     query: payload.query
                 // });
                 // Use the same webhook but with thread context
-                url = 'https://connector.saai.dev/webhook/Chatbot-Nishant';
+                url = 'https://connector.saai.dev/webhook/outlook/cahtbot';
             } else {
-                url = 'https://connector.saai.dev/webhook/Chatbot-Nishant';
+                url = 'https://connector.saai.dev/webhook/outlook/cahtbot';
             }
             break;
         case 'task':
-            url = 'https://connector.saai.dev/webhook/Task-Management';
+            url = 'https://connector.saai.dev/webhook/task-management-outlook';
             break;
         case 'feedback':
             url = 'https://connector.saai.dev/webhook/Feedback_error';
@@ -723,7 +723,7 @@ async function handleFallbackResponse(endpoint, payload) {
         
         // Find the best matching response
         const lowerMessage = userMessage.toLowerCase();
-        let response = 'I understand you\'re asking about "' + userMessage + '". The n8n webhook is currently unavailable. Please check your webhook configuration at: https://connector.saai.dev/webhook/Chatbot-Nishant';
+        let response = 'I understand you\'re asking about "' + userMessage + '". The n8n webhook is currently unavailable. Please check your webhook configuration at: https://connector.saai.dev/webhook/outlook/cahtbot';
         
         for (const [key, value] of Object.entries(mockResponses)) {
             if (lowerMessage.includes(key)) {
