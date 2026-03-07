@@ -18,6 +18,8 @@
 3. **OAuth** – Microsoft PKCE via n8n; n8n must **redirect** to extension URI (`https://<extension-id>.chromiumapp.org/?jwt=...&userId=...`) instead of returning JSON.
 4. **Background** – `background.js` handles OAuth, token refresh, and forwards chat to `https://connector.saai.dev/webhook/outlook/cahtbot` with JWT.
 5. **Connection check** – `isOutlookConnected()` returns true if `userId` (or `isConnected`) and `provider === 'outlook'` (or unset).
+6. **Thread ID extraction** – `extractThreadId()` reads the ID from the URL path (e.g. `/mail/0/inbox/id/XXX`). It uses **pathname** so query params (e.g. `?path=%2Fmail&wa=wsignin1.0`) never get mixed into the ID. Different Outlook account types use different ID formats (e.g. **AAkALg...** vs **AQQk...**); the extension accepts any base64-like segment. The **backend** (n8n / Microsoft Graph) must support both formats when summarizing or fetching a thread.
+7. **Thread ID safeguards** – Before sending to the backend, `normalizeThreadId()` validates length (20–600 chars) and allowed charset (base64-like). Invalid IDs are not sent; summarization is blocked with a clear message (“We couldn’t read the message ID…”) when the URL looks like a thread but the ID fails validation. This avoids backend errors from malformed or future-format IDs.
 
 ---
 

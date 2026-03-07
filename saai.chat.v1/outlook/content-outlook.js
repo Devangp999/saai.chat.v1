@@ -1294,6 +1294,13 @@ async function handleVoiceTurn(userText, indicator, confidence = 1) {
     await speak('Open a thread for this process and then prompt again.');
     return;
   }
+  // Validation 3: Summarize requires a valid threadId (safeguard: ID may have failed validation)
+  if (isSummarizeThreadRequest && isOnThreadPage && !threadId) {
+    const msg = 'We couldn\'t read the message ID for this thread. Try opening the email in a new tab and try again.';
+    voiceSession.segments.push({ role: 'assistant', text: msg });
+    await speak(msg);
+    return;
+  }
   
   voiceSession.processing = true;  // NEW: Set processing state
   updateVoiceIndicator('processing', 'Processing…');
@@ -2224,69 +2231,48 @@ function addResizeFunctionality(sidebar, resizeHandle) {
   let isResizing = false;
   let startX = 0;
   let startWidth = 0;
-  
-  const startResize = (e) => {
-    isResizing = true;
-    startX = e.clientX;
-    startWidth = SIDEBAR_WIDTH;
-    
-    document.addEventListener('mousemove', resize);
-    document.addEventListener('mouseup', stopResize);
-    
-    // Prevent text selection during resize
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'col-resize';
-  };
-  
+  const useCapture = true;
+
   const resize = (e) => {
     if (!isResizing) return;
-    
     const deltaX = startX - e.clientX;
-    let newWidth = startWidth + deltaX; // Fixed: drag left = wider, drag right = narrower
-    
-    debugLog('Resize debug:', {
-      startX,
-      currentX: e.clientX,
-      deltaX,
-      startWidth,
-      newWidth,
-      direction: e.clientX < startX ? 'left (should be wider)' : 'right (should be narrower)',
-      result: newWidth > startWidth ? 'wider' : 'narrower'
-    });
-    
-    // Apply min/max constraints
+    let newWidth = startWidth + deltaX;
     newWidth = Math.max(320, Math.min(500, newWidth));
-    
-    // Update sidebar width
     SIDEBAR_WIDTH = newWidth;
     sidebar.style.width = `${newWidth}px`;
     sidebar.style.setProperty('--saai-sidebar-width', `${newWidth}px`);
-    
-    // Update Outlook layout
     adjustOutlookLayout(true);
   };
-  
+
   const stopResize = () => {
     if (!isResizing) return;
-    
     isResizing = false;
-    
-    // Save width to storage
     chrome.storage.local.set({ sidebarWidth: SIDEBAR_WIDTH });
     debugLog('Saved sidebar width:', SIDEBAR_WIDTH);
-    
-    // Restore cursor and selection
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
-    
-    document.removeEventListener('mousemove', resize);
-    document.removeEventListener('mouseup', stopResize);
+    document.removeEventListener('mousemove', resize, useCapture);
+    document.removeEventListener('mouseup', stopResize, useCapture);
+    window.removeEventListener('mousemove', resize, useCapture);
+    window.removeEventListener('mouseup', stopResize, useCapture);
+    window.removeEventListener('blur', stopResize);
   };
-  
-  // Add event listeners to resize handle
+
+  const startResize = (e) => {
+    e.preventDefault();
+    isResizing = true;
+    startX = e.clientX;
+    startWidth = SIDEBAR_WIDTH;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    document.addEventListener('mousemove', resize, useCapture);
+    document.addEventListener('mouseup', stopResize, useCapture);
+    window.addEventListener('mousemove', resize, useCapture);
+    window.addEventListener('mouseup', stopResize, useCapture);
+    window.addEventListener('blur', stopResize);
+  };
+
   resizeHandle.addEventListener('mousedown', startResize);
-  
-  // Prevent drag events on resize handle
   resizeHandle.addEventListener('dragstart', (e) => e.preventDefault());
 }
 
@@ -3049,8 +3035,7 @@ function isThreadPage() {
   // - /owa/?ItemID=... (classic OWA)
   // - ?itemid=... (query param)
   const threadPatterns = [
-    /\/mail\/[^/]*\/id\//i,     // Outlook Live: /mail/0/inbox/id/...
-    /\/mail\/id\//i,            // New Outlook (short): /mail/id/...
+    /\/mail\/.*\/id\//i,        // /mail/0/inbox/id/... or /mail/id/... (any path segment)
     /\/owa\/.*[?&]ItemID=/i,    // Classic OWA: /owa/?ItemID=...
     /[?&]itemid=/i,             // Query: ?itemid=...
     /[?&]ItemID=/i,             // Query: ?ItemID=...
@@ -3102,6 +3087,8 @@ function getThreadContext() {
     if (fromDom.threadId) threadId = fromDom.threadId;
     if (fromDom.subjectLine) subjectLine = fromDom.subjectLine;
   }
+  // Safeguard: only use threadId if it passes validation (length, charset); avoid sending invalid IDs to backend
+  threadId = normalizeThreadId(threadId);
   if (!subjectLine && (urlHasThread || threadId)) {
     subjectLine = extractSubjectLine();
   }
@@ -3116,33 +3103,44 @@ async function getOrGenerateUserId() {
 }
 
 /**
- * Extract thread/message ID from the current Outlook URL
+ * Extract thread/message ID from the current Outlook URL.
+ * Outlook uses different ID formats depending on account type (e.g. AAkALg... for some tenants,
+ * AQQk... for Office 365). We accept any base64-like segment after /id/ so both work.
  * @returns {string|null} Thread/Message ID or null if not found
  */
 function extractThreadId() {
   const currentUrl = window.location.href;
   const urlObj = new URL(currentUrl);
-  
-  // Try different Outlook URL patterns
-  
-  // Pattern 1: /id/XXX anywhere in path (covers /mail/id/XXX and /mail/0/inbox/id/XXX; ID can be base64 with +, %, =)
-  const idPathMatch = currentUrl.match(/\/id\/([A-Za-z0-9%_.=+-]+)/i);
-  if (idPathMatch) {
-    return decodeURIComponent(idPathMatch[1]);
+  const pathname = urlObj.pathname;
+
+  // Pattern 1: /id/XXX in path (covers /mail/id/XXX and /mail/0/inbox/id/XXX).
+  // Use pathname so query params (?path=%2Fmail&wa=wsignin1.0 etc.) never get into the ID.
+  // ID can be AAkALg..., AQQk..., or other base64-like (letters, digits, %_.=+-).
+  const idInPath = pathname.match(/\/id\/([A-Za-z0-9%_.=+-]+)/i);
+  if (idInPath && idInPath[1]) {
+    try {
+      return decodeURIComponent(idInPath[1]);
+    } catch (_) {
+      return idInPath[1];
+    }
   }
-  
+
   // Pattern 2: Query parameter itemid or ItemID
   const itemId = urlObj.searchParams.get('itemid') || urlObj.searchParams.get('ItemID');
   if (itemId) {
     return itemId;
   }
-  
+
   // Pattern 3: Classic OWA - /owa/?ItemID=...
   const owaMatch = currentUrl.match(/[?&]ItemID=([A-Za-z0-9%_.=-]+)/i);
   if (owaMatch) {
-    return decodeURIComponent(owaMatch[1]);
+    try {
+      return decodeURIComponent(owaMatch[1]);
+    } catch (_) {
+      return owaMatch[1];
+    }
   }
-  
+
   return null;
 }
 
@@ -3154,6 +3152,37 @@ function decodeId(idStr) {
   } catch (e) {
     return idStr;
   }
+}
+
+/** Min/max length for Outlook message/thread IDs (base64-like; avoid sending garbage or truncated values) */
+var OUTLOOK_THREAD_ID_MIN_LEN = 20;
+var OUTLOOK_THREAD_ID_MAX_LEN = 600;
+
+/**
+ * Safeguard: validate thread/message ID before sending to backend.
+ * Outlook IDs are long base64-like strings (AAkALg..., AQQk..., etc.). Rejects empty, too short,
+ * too long, or obviously non-ID strings so we never send invalid data or trigger backend errors.
+ * @param {*} id - Value from URL or DOM
+ * @returns {boolean}
+ */
+function isValidOutlookThreadId(id) {
+  if (id == null || typeof id !== 'string') return false;
+  const trimmed = id.trim();
+  if (trimmed.length < OUTLOOK_THREAD_ID_MIN_LEN || trimmed.length > OUTLOOK_THREAD_ID_MAX_LEN) return false;
+  // Allow only chars that appear in Outlook IDs (letters, digits, /, +, =, and URL-safe)
+  if (!/^[A-Za-z0-9/+=_.%-]+$/.test(trimmed)) return false;
+  return true;
+}
+
+/**
+ * Normalize and validate thread ID; return valid string or null. Use this before putting threadId in payload.
+ * @param {*} id - Raw thread/message ID
+ * @returns {string|null}
+ */
+function normalizeThreadId(id) {
+  if (id == null || typeof id !== 'string') return null;
+  const trimmed = id.trim();
+  return isValidOutlookThreadId(trimmed) ? trimmed : null;
 }
 
 /**
@@ -3695,6 +3724,12 @@ async function handleSendMessage() {
         ? 'We couldn\'t detect which message is open. Try opening the email in its own tab (right‑click the email → Open in new tab), then ask again.'
         : 'Open a thread for this process and then prompt again.';
       appendMessage('bot', msg, chatArea);
+      return;
+    }
+    // Validation 3: Summarize requires a valid threadId (safeguard: URL might have /id/ but ID failed validation)
+    if (isSummarizeRequest && !isInboxSummarizeRequest && isOnThreadPage && !threadId) {
+      if (typingIndicator) typingIndicator.remove();
+      appendMessage('bot', 'We couldn\'t read the message ID for this thread. Try opening the email in a new tab and try again.', chatArea);
       return;
     }
     

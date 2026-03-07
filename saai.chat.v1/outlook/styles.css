@@ -524,7 +524,7 @@
   transform: scale(1.05);
 }
 
-/* Chat Area - Clean Scrolling */
+/* Chat Area - Clean Scrolling; allow text selection for copy */
 .chat-area {
   overflow-y: auto;
   padding: 24px;
@@ -532,6 +532,10 @@
   background: var(--saai-background);
   flex: 1;
   scroll-behavior: smooth;
+  user-select: text;
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
 }
 
 .chat-area::-webkit-scrollbar {
@@ -579,6 +583,10 @@
   position: relative;
   box-shadow: none;
   border: none;
+  user-select: text;
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
 }
 
 .user-message {
@@ -876,6 +884,8 @@
   font-size: 15px;
   line-height: 1.4;
   color: var(--saai-text-primary);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .saai-sources-section {
@@ -903,6 +913,8 @@
 
 .saai-source-text {
   flex: 1;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .saai-source-link {
